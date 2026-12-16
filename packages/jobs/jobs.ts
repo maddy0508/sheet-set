@@ -8,11 +8,23 @@ export interface Property {
   address: string
 }
 
+export type JobStatus = 'draft' | 'active' | 'completed' | 'archived'
+
+export interface JobActivity {
+  id: string
+  at: string
+  kind: 'edited' | 'status_changed'
+  from?: JobStatus
+  to?: JobStatus
+}
+
 export interface Job {
   id: string
   customerId: string
   propertyId: string
-  status: 'draft'
+  status: JobStatus
+  revision?: number
+  activity?: JobActivity[]
   notes: string
   createdAt: string
 }
@@ -93,4 +105,39 @@ export function searchJobs<T extends SearchableJob>(rows: readonly T[], query: s
     const fields = normaliseSearch(customer.name + ' ' + property.address)
     return terms.every((term) => fields.includes(term))
   })
+}
+
+export interface UpdateJobMutation extends JobRecord {
+  id: string
+  type: 'job.update'
+  version: 1
+  expectedRevision: number
+}
+
+export function prepareJobUpdate(record: JobRecord, input: JobInput, status: JobStatus, id: string, at: string):
+  | { ok: false; errors: JobErrors }
+  | { ok: true; mutation: UpdateJobMutation } {
+  const name = input.customerName.trim()
+  const address = input.address.trim()
+  const errors: JobErrors = {}
+  if (!name) errors.customerName = 'Enter the customer name.'
+  if (!address) errors.address = 'Enter the property address.'
+  if (errors.customerName || errors.address) return { ok: false, errors }
+  const expectedRevision = record.job.revision ?? 0
+  const activity: JobActivity = status === record.job.status
+    ? { id, at, kind: 'edited' }
+    : { id, at, kind: 'status_changed', from: record.job.status, to: status }
+  return { ok: true, mutation: {
+    id, type: 'job.update', version: 1, expectedRevision,
+    customer: { ...record.customer, name },
+    property: { ...record.property, address },
+    job: { ...record.job, status, notes: input.notes.trim(), revision: expectedRevision + 1,
+      activity: [...(record.job.activity ?? []), activity] },
+  } }
+}
+
+export function duplicateCandidates<T extends SearchableJob>(rows: readonly T[], input: JobInput): T[] {
+  const normalise = (value: string) => normaliseSearch(value).trim().replace(/\s+/g, ' ')
+  const address = normalise(input.address)
+  return address ? rows.filter(row => normalise(row.property.address) === address) : []
 }
