@@ -11,15 +11,17 @@ const emptyInput: JobInput = { customerName: '', address: '', notes: '' }
 const statuses: JobStatus[] = ['draft', 'active', 'completed', 'archived']
 const statusLabel = (status: JobStatus) => status[0]!.toUpperCase() + status.slice(1)
 
-type Screen = { name: 'jobs' } | { name: 'new' } | { name: 'detail'; record: JobRecord }
+type Screen = { name: 'dashboard' } | { name: 'jobs' } | { name: 'new' } | { name: 'detail'; record: JobRecord }
 type Records = { state: 'loading' | 'error' } | { state: 'ready'; rows: JobRecord[] }
 
 function App() {
   const [draft, setDraft] = useState<JobInput | null>(null)
-  const [screen, setScreen] = useState<Screen>({ name: 'jobs' })
+  const [screen, setScreen] = useState<Screen>({ name: 'dashboard' })
   const [records, setRecords] = useState<Records>({ state: 'loading' })
   const [query, setQuery] = useState('')
   const [showArchived, setShowArchived] = useState(false)
+  const [statusFilter, setStatusFilter] = useState<JobStatus | 'all'>('all')
+  const [sort, setSort] = useState<'newest' | 'oldest' | 'address'>('newest')
   const [loadAttempt, retryLoad] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
   const restoreFocus = useRef(false)
@@ -54,16 +56,31 @@ function App() {
   const rows = records.state === 'ready'
     ? [...records.rows].sort((left, right) => right.job.createdAt.localeCompare(left.job.createdAt))
     : []
-  const matches = searchJobs(rows.filter(row => showArchived || row.job.status !== 'archived'), query)
+  const matches = [...searchJobs(rows.filter(row => (showArchived || row.job.status !== 'archived') && (statusFilter === 'all' || row.job.status === statusFilter)), query)].sort((a,b) => sort === 'address' ? a.property.address.localeCompare(b.property.address) : sort === 'oldest' ? a.job.createdAt.localeCompare(b.job.createdAt) : b.job.createdAt.localeCompare(a.job.createdAt))
 
   return (
     <>
       <header className="topbar">
         <div className="topbar-inner">
           <span className="wordmark">Sheet Set</span>
+          <nav aria-label="Main navigation">
+            <button type="button" aria-current={screen.name === 'dashboard' ? 'page' : undefined} onClick={() => setScreen({ name: 'dashboard' })}>Dashboard</button>
+            <button type="button" aria-current={screen.name === 'jobs' || screen.name === 'detail' || screen.name === 'new' ? 'page' : undefined} onClick={() => setScreen({ name: 'jobs' })}>Jobs</button>
+          </nav>
         </div>
       </header>
       <main>
+        {screen.name === 'dashboard' && <>
+          <div className="page-heading"><h1 ref={heading} tabIndex={-1}>Dashboard</h1><button className="primary" disabled={records.state !== 'ready'} onClick={() => setScreen({ name: 'new' })}>{draft ? 'Resume draft' : 'New job'}</button></div>
+          <div className="panel search"><label htmlFor="dashboard-search">Find a job</label><input id="dashboard-search" type="search" value={query} placeholder="Customer name or property address" onChange={e => { setQuery(e.target.value); setStatusFilter('all'); setShowArchived(false); setScreen({name:'jobs'}) }} /></div>
+          {records.state === 'loading' && <p role="status">Loading jobs…</p>}
+          {records.state === 'error' && <div className="panel empty"><p role="alert">Jobs could not be loaded.</p><button onClick={() => { setRecords({state:'loading'}); retryLoad(n => n + 1) }}>Try again</button></div>}
+          {records.state === 'ready' && <>
+            <p className="storage-status">Device records only · Server sync not connected</p>
+            <div className="metric-grid">{statuses.filter(status => status !== 'archived').map(status => <button key={status} className="panel metric" onClick={() => {setQuery('');setStatusFilter(status);setShowArchived(false);setScreen({name:'jobs'})}}><span>{statusLabel(status)} jobs</span><strong>{rows.filter(row => row.job.status === status).length}</strong></button>)}</div>
+            <section className="panel"><h2 className="panel-title">Recent jobs</h2>{rows.filter(row => row.job.status !== 'archived').length === 0 ? <p className="empty">No jobs yet</p> : <ul className="job-list">{rows.filter(row => row.job.status !== 'archived').slice(0,5).map(record => <li key={record.job.id}><button className="job-row" onClick={() => setScreen({name:'detail',record})}><span><strong>{record.property.address}</strong><span className="customer">{record.customer.name}</span></span><span className="status">{statusLabel(record.job.status)}</span></button></li>)}</ul>}</section>
+          </>}
+        </>}
         {screen.name === 'detail' && (
           <button className="back" type="button" onClick={returnToJobs}>← Jobs</button>
         )}
@@ -104,7 +121,8 @@ function App() {
                     onChange={(event) => setQuery(event.target.value)}
                   />
                 </div>
-                <label><input type="checkbox" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} /> Include archived jobs</label>
+                <div className="filters"><label>Status <select value={statusFilter} onChange={e => {const value = e.target.value as JobStatus | 'all'; setStatusFilter(value); if(value === 'archived') setShowArchived(true)}}><option value="all">All statuses</option>{statuses.map(status => <option key={status} value={status}>{statusLabel(status)}</option>)}</select></label><label>Sort <select value={sort} onChange={e => setSort(e.target.value as typeof sort)}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="address">Address</option></select></label></div>
+                <label><input type="checkbox" checked={showArchived} onChange={event => {setShowArchived(event.target.checked); if(!event.target.checked && statusFilter === 'archived') setStatusFilter('all')}} /> Include archived jobs</label>
                 {rows.length === 0 ? (
                   <p className="empty" role="status">No jobs yet</p>
                 ) : matches.length === 0 ? (
