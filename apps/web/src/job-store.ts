@@ -1,4 +1,4 @@
-import type { CreateJobMutation, Customer, Job, JobRecord, Property, JobInput } from '../../../packages/jobs/jobs'
+import type { CreateJobMutation, Customer, Job, JobRecord, Property, JobInput, UpdateJobMutation } from '../../../packages/jobs/jobs'
 
 const databaseName = 'sheet-set'
 const databaseVersion = 2
@@ -97,6 +97,38 @@ export async function writeDraft(input: JobInput | null): Promise<void> {
     if (input === null) store.delete('new-job')
     else store.put({ id: 'new-job', input })
     await committed(transaction)
+  } finally {
+    database.close()
+  }
+}
+
+export async function updateJob(mutation: UpdateJobMutation): Promise<void> {
+  const database = await openDatabase()
+  try {
+    const transaction = database.transaction([...jobStores, 'outbox'], 'readwrite', { durability: 'strict' })
+    const completion = committed(transaction)
+    const jobs = transaction.objectStore('jobs')
+    const request = jobs.get(mutation.job.id)
+    let conflict = false
+    request.onsuccess = () => {
+      const existing = request.result as Job | undefined
+      if (!existing || (existing.revision ?? 0) !== mutation.expectedRevision ||
+          existing.customerId !== mutation.customer.id || existing.propertyId !== mutation.property.id) {
+        conflict = true
+        transaction.abort()
+        return
+      }
+      transaction.objectStore('customers').put(mutation.customer)
+      transaction.objectStore('properties').put(mutation.property)
+      jobs.put(mutation.job)
+      transaction.objectStore('outbox').add({ id: mutation.id, state: 'pending', mutation })
+    }
+    try {
+      await completion
+    } catch (error) {
+      if (conflict) throw new Error('This job has changed. Reload before editing again.')
+      throw error
+    }
   } finally {
     database.close()
   }
