@@ -1,7 +1,7 @@
-import type { CreateJobMutation, Customer, Job, JobRecord, Property } from '../../../packages/jobs/jobs'
+import type { CreateJobMutation, Customer, Job, JobRecord, Property, JobInput } from '../../../packages/jobs/jobs'
 
 const databaseName = 'sheet-set'
-const databaseVersion = 1
+const databaseVersion = 2
 const jobStores = ['customers', 'properties', 'jobs']
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -10,8 +10,8 @@ function openDatabase(): Promise<IDBDatabase> {
     let blocked = false
 
     request.onupgradeneeded = () => {
-      for (const store of [...jobStores, 'outbox']) {
-        request.result.createObjectStore(store, { keyPath: 'id' })
+      for (const store of [...jobStores, 'outbox', 'drafts']) {
+        if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store, { keyPath: 'id' })
       }
     }
     request.onblocked = () => {
@@ -63,13 +63,39 @@ export async function listJobs(): Promise<JobRecord[]> {
 export async function saveJob(mutation: CreateJobMutation): Promise<void> {
   const database = await openDatabase()
   try {
-    const transaction = database.transaction([...jobStores, 'outbox'], 'readwrite', {
+    const transaction = database.transaction([...jobStores, 'outbox', 'drafts'], 'readwrite', {
       durability: 'strict',
     })
     transaction.objectStore('customers').add(mutation.customer)
     transaction.objectStore('properties').add(mutation.property)
     transaction.objectStore('jobs').add(mutation.job)
     transaction.objectStore('outbox').add({ id: mutation.id, state: 'pending', mutation })
+    transaction.objectStore('drafts').delete('new-job')
+    await committed(transaction)
+  } finally {
+    database.close()
+  }
+}
+
+export async function readDraft(): Promise<JobInput | null> {
+  const database = await openDatabase()
+  try {
+    const transaction = database.transaction('drafts', 'readonly')
+    const request = transaction.objectStore('drafts').get('new-job')
+    await committed(transaction)
+    return request.result?.input ?? null
+  } finally {
+    database.close()
+  }
+}
+
+export async function writeDraft(input: JobInput | null): Promise<void> {
+  const database = await openDatabase()
+  try {
+    const transaction = database.transaction('drafts', 'readwrite', { durability: 'strict' })
+    const store = transaction.objectStore('drafts')
+    if (input === null) store.delete('new-job')
+    else store.put({ id: 'new-job', input })
     await committed(transaction)
   } finally {
     database.close()
