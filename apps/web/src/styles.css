@@ -156,3 +156,17 @@ dl div + div { margin-top: 1.25rem; }
 dt { font-size: .875rem; }
 dd { margin: .25rem 0 0; overflow-wrap: anywhere; }
 .notes { white-space: pre-wrap; }
+
+.topbar-inner { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.topbar nav { display: flex; gap: .5rem; }
+.topbar nav button[aria-current="page"] { border-color: var(--focus); }
+.metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; margin-block: 1rem; }
+.metric { text-align: left; padding: 1.25rem; display: grid; gap: .5rem; background: linear-gradient(135deg, #293847, var(--surface)); }
+.metric strong { font-size: 2rem; font-variant-numeric: tabular-nums; }
+.panel-title { margin: 0; padding: 1.25rem; }
+.filters { display: flex; gap: 1rem; flex-wrap: wrap; padding: 1rem; }
+select { font: inherit; color: inherit; background: #101820; border: 1px solid var(--border); border-radius: .5rem; min-height: 2.75rem; padding: .5rem; }
+input[type="checkbox"] { width: 1.1rem; min-height: 1.1rem; margin-inline: .5rem; vertical-align: middle; }
+.actions { flex-wrap: wrap; }
+.detail + .detail { margin-top: 1rem; }
+@media (max-width: 480px) { .page-heading { flex-wrap: wrap; } .filters { display: grid; } }
