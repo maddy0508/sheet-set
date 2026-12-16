@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { prepareJob, searchJobs } from '../../../packages/jobs/jobs'
 import type { JobErrors, JobInput, JobRecord } from '../../../packages/jobs/jobs'
-import { listJobs, saveJob } from './job-store'
+import { listJobs, saveJob, readDraft, writeDraft } from './job-store'
 import './styles.css'
 
 const emptyInput: JobInput = { customerName: '', address: '', notes: '' }
@@ -12,6 +12,7 @@ type Screen = { name: 'jobs' } | { name: 'new' } | { name: 'detail'; record: Job
 type Records = { state: 'loading' | 'error' } | { state: 'ready'; rows: JobRecord[] }
 
 function App() {
+  const [draft, setDraft] = useState<JobInput | null>(null)
   const [screen, setScreen] = useState<Screen>({ name: 'jobs' })
   const [records, setRecords] = useState<Records>({ state: 'loading' })
   const [query, setQuery] = useState('')
@@ -21,8 +22,8 @@ function App() {
 
   useEffect(() => {
     let active = true
-    listJobs().then(
-      (rows) => { if (active) setRecords({ state: 'ready', rows }) },
+    Promise.all([listJobs(), readDraft()]).then(
+      ([rows, savedDraft]) => { if (active) { setDraft(savedDraft); setRecords({ state: 'ready', rows }) } },
       () => { if (active) setRecords({ state: 'error' }) },
     )
     return () => { active = false }
@@ -38,6 +39,7 @@ function App() {
   }
 
   function jobSaved(record: JobRecord) {
+    setDraft(null)
     setRecords((previous) => ({
       state: 'ready',
       rows: [record, ...(previous.state === 'ready' ? previous.rows : [])],
@@ -71,7 +73,7 @@ function App() {
                 disabled={records.state !== 'ready'}
                 onClick={() => setScreen({ name: 'new' })}
               >
-                New job
+                {draft ? 'Resume draft' : 'New job'}
               </button>
             </div>
             {records.state === 'loading' && <p role="status">Loading jobs…</p>}
@@ -126,7 +128,7 @@ function App() {
         {screen.name === 'new' && (
           <>
             <h1 className="section-title" ref={heading} tabIndex={-1}>New job</h1>
-            <JobForm onSaved={jobSaved} onCancel={returnToJobs} />
+            <JobForm initialInput={draft ?? emptyInput} onDraft={setDraft} onSaved={jobSaved} onCancel={returnToJobs} />
           </>
         )}
         {screen.name === 'detail' && (
@@ -151,17 +153,44 @@ function App() {
   )
 }
 
-function JobForm({ onSaved, onCancel }: {
+function JobForm({ initialInput, onDraft, onSaved, onCancel }: {
+  initialInput: JobInput
+  onDraft: (input: JobInput | null) => void
   onSaved: (record: JobRecord) => void
   onCancel: () => void
 }) {
-  const [input, setInput] = useState(emptyInput)
+  const [input, setInput] = useState(initialInput)
   const [errors, setErrors] = useState<JobErrors>({})
   const [saveError, setSaveError] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [draftError, setDraftError] = useState(false)
+  const pending = useRef<Promise<void>>(Promise.resolve())
   const saving = useRef(false)
   const customerField = useRef<HTMLInputElement>(null)
   const addressField = useRef<HTMLInputElement>(null)
+
+  function changeInput(next: JobInput) {
+    setInput(next)
+    onDraft(next)
+    pending.current = pending.current.catch(() => {}).then(() => writeDraft(next))
+    pending.current.then(() => setDraftError(false), () => setDraftError(true))
+  }
+
+  async function cancel() {
+    if (saving.current) return
+    saving.current = true
+    setBusy(true)
+    try {
+      await pending.current.catch(() => {})
+      await writeDraft(input)
+      onDraft(input)
+      onCancel()
+    } catch {
+      setDraftError(true)
+      setBusy(false)
+      saving.current = false
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -187,6 +216,8 @@ function JobForm({ onSaved, onCancel }: {
     setErrors({})
     setSaveError(false)
     try {
+      await pending.current.catch(() => {})
+      await writeDraft(input)
       await saveJob(result.mutation)
     } catch {
       setSaveError(true)
@@ -210,7 +241,7 @@ function JobForm({ onSaved, onCancel }: {
             aria-invalid={Boolean(errors.customerName)}
             aria-describedby={errors.customerName ? 'customer-error' : undefined}
             onChange={(event) => {
-              setInput({ ...input, customerName: event.target.value })
+              changeInput({ ...input, customerName: event.target.value })
               setErrors({ ...errors, customerName: undefined })
             }}
           />
@@ -226,7 +257,7 @@ function JobForm({ onSaved, onCancel }: {
             aria-invalid={Boolean(errors.address)}
             aria-describedby={errors.address ? 'address-error' : undefined}
             onChange={(event) => {
-              setInput({ ...input, address: event.target.value })
+              changeInput({ ...input, address: event.target.value })
               setErrors({ ...errors, address: undefined })
             }}
           />
@@ -238,12 +269,13 @@ function JobForm({ onSaved, onCancel }: {
             id="notes"
             rows={4}
             value={input.notes}
-            onChange={(event) => setInput({ ...input, notes: event.target.value })}
+            onChange={(event) => changeInput({ ...input, notes: event.target.value })}
           />
         </div>
+        {draftError && <p role="alert" className="error">Draft could not be saved on this device. Keep this page open and retry.</p>}
         {saveError && <p className="error" role="alert">Couldn’t save on this device. Try again.</p>}
         <div className="actions">
-          <button type="button" onClick={onCancel}>Cancel</button>
+          <button type="button" onClick={cancel}>Cancel</button>
           <button className="primary" type="submit">{busy ? 'Saving…' : 'Save job'}</button>
         </div>
       </fieldset>
