@@ -19,6 +19,7 @@ function App() {
   const [screen, setScreen] = useState<Screen>({ name: 'jobs' })
   const [records, setRecords] = useState<Records>({ state: 'loading' })
   const [query, setQuery] = useState('')
+  const [showArchived, setShowArchived] = useState(false)
   const [loadAttempt, retryLoad] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
   const restoreFocus = useRef(false)
@@ -53,7 +54,7 @@ function App() {
   const rows = records.state === 'ready'
     ? [...records.rows].sort((left, right) => right.job.createdAt.localeCompare(left.job.createdAt))
     : []
-  const matches = searchJobs(rows, query)
+  const matches = searchJobs(rows.filter(row => showArchived || row.job.status !== 'archived'), query)
 
   return (
     <>
@@ -103,6 +104,7 @@ function App() {
                     onChange={(event) => setQuery(event.target.value)}
                   />
                 </div>
+                <label><input type="checkbox" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} /> Include archived jobs</label>
                 {rows.length === 0 ? (
                   <p className="empty" role="status">No jobs yet</p>
                 ) : matches.length === 0 ? (
@@ -173,6 +175,8 @@ function JobForm({ initialInput, rows, onDraft, onSaved, onCancel }: {
   const candidates = duplicateCandidates(rows, input)
   const [draftError, setDraftError] = useState(false)
   const pending = useRef<Promise<void>>(Promise.resolve())
+  const [draftPending, setDraftPending] = useState(false)
+  const draftGeneration = useRef(0)
   const saving = useRef(false)
   const customerField = useRef<HTMLInputElement>(null)
   const addressField = useRef<HTMLInputElement>(null)
@@ -181,17 +185,22 @@ function JobForm({ initialInput, rows, onDraft, onSaved, onCancel }: {
     setInput(next)
     setDuplicateReviewed(false)
     onDraft(next)
+    const generation = ++draftGeneration.current
+    setDraftPending(true)
     pending.current = pending.current.catch(() => {}).then(() => writeDraft(next))
-    pending.current.then(() => setDraftError(false), () => setDraftError(true))
+    pending.current.then(
+      () => { if (generation === draftGeneration.current) { setDraftError(false); setDraftPending(false) } },
+      () => { if (generation === draftGeneration.current) { setDraftError(true); setDraftPending(false) } },
+    )
   }
 
-  async function cancel() {
+  async function cancel(discard = false) {
     if (saving.current) return
     saving.current = true
     setBusy(true)
     try {
       await pending.current.catch(() => {})
-      const retained = Object.values(input).some(value => value.trim()) ? input : null
+      const retained = !discard && Object.values(input).some(value => value.trim()) ? input : null
       await writeDraft(retained)
       onDraft(retained)
       onCancel()
@@ -288,10 +297,12 @@ function JobForm({ initialInput, rows, onDraft, onSaved, onCancel }: {
           <ul>{candidates.map(row => <li key={row.job.id}>{row.customer.name} — {row.property.address}</li>)}</ul>
           <label><input type="checkbox" checked={duplicateReviewed} onChange={event => setDuplicateReviewed(event.target.checked)} /> Create a separate job anyway</label>
         </div>}
+        <p role="status">{draftPending ? 'Saving draft…' : draftError ? 'Draft not saved' : Object.values(input).some(value => value.trim()) ? 'Draft saved on this device' : 'No unfinished draft'}</p>
         {draftError && <p role="alert" className="error">Draft could not be saved on this device. Keep this page open and retry.</p>}
         {saveError && <p className="error" role="alert">Couldn’t save on this device. Try again.</p>}
         <div className="actions">
-          <button type="button" onClick={cancel}>Cancel</button>
+          <button type="button" onClick={() => void cancel()}>Cancel</button>
+          <button type="button" onClick={() => { if (window.confirm('Discard this unfinished draft?')) void cancel(true) }}>Discard draft</button>
           <button className="primary" type="submit" disabled={candidates.length > 0 && !duplicateReviewed}>{busy ? 'Saving…' : 'Save job'}</button>
         </div>
       </fieldset>
