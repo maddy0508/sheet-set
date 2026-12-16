@@ -1,12 +1,15 @@
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { prepareJob, searchJobs } from '../../../packages/jobs/jobs'
-import type { JobErrors, JobInput, JobRecord } from '../../../packages/jobs/jobs'
-import { listJobs, saveJob, readDraft, writeDraft } from './job-store'
+import { prepareJob, searchJobs, prepareJobUpdate, duplicateCandidates } from '../../../packages/jobs/jobs'
+import type { JobErrors, JobInput, JobRecord, JobStatus } from '../../../packages/jobs/jobs'
+import { listJobs, saveJob, readDraft, writeDraft, updateJob } from './job-store'
 import './styles.css'
 
 const emptyInput: JobInput = { customerName: '', address: '', notes: '' }
+
+const statuses: JobStatus[] = ['draft', 'active', 'completed', 'archived']
+const statusLabel = (status: JobStatus) => status[0]!.toUpperCase() + status.slice(1)
 
 type Screen = { name: 'jobs' } | { name: 'new' } | { name: 'detail'; record: JobRecord }
 type Records = { state: 'loading' | 'error' } | { state: 'ready'; rows: JobRecord[] }
@@ -38,11 +41,11 @@ function App() {
     setScreen({ name: 'jobs' })
   }
 
-  function jobSaved(record: JobRecord) {
-    setDraft(null)
+  function jobSaved(record: JobRecord, created = true) {
+    if (created) setDraft(null)
     setRecords((previous) => ({
       state: 'ready',
-      rows: [record, ...(previous.state === 'ready' ? previous.rows : [])],
+      rows: [record, ...(previous.state === 'ready' ? previous.rows.filter(row => row.job.id !== record.job.id) : [])],
     }))
     setScreen({ name: 'detail', record })
   }
@@ -115,7 +118,7 @@ function App() {
                             <strong>{record.property.address}</strong>
                             <span className="customer">{record.customer.name}</span>
                           </span>
-                          <span className="status">Draft</span>
+                          <span className="status">{statusLabel(record.job.status)}</span>
                         </button>
                       </li>
                     ))}
@@ -128,17 +131,18 @@ function App() {
         {screen.name === 'new' && (
           <>
             <h1 className="section-title" ref={heading} tabIndex={-1}>New job</h1>
-            <JobForm initialInput={draft ?? emptyInput} onDraft={setDraft} onSaved={jobSaved} onCancel={returnToJobs} />
+            <JobForm initialInput={draft ?? emptyInput} rows={rows} onDraft={setDraft} onSaved={jobSaved} onCancel={returnToJobs} />
           </>
         )}
         {screen.name === 'detail' && (
           <>
             <div className="page-heading">
               <h1 ref={heading} tabIndex={-1}>{screen.record.property.address}</h1>
-              <span className="status">Draft</span>
+              <span className="status">{statusLabel(screen.record.job.status)}</span>
             </div>
             <div className="panel detail">
               <p className="storage-status">Saved on this device</p>
+              <p>Pending server sync</p>
               <dl>
                 <div><dt>Customer name</dt><dd>{screen.record.customer.name}</dd></div>
                 {screen.record.job.notes && (
@@ -146,6 +150,7 @@ function App() {
                 )}
               </dl>
             </div>
+            <JobEditor key={screen.record.job.id + ':' + (screen.record.job.revision ?? 0)} record={screen.record} rows={rows} onSaved={record => jobSaved(record, false)} />
           </>
         )}
       </main>
@@ -153,8 +158,9 @@ function App() {
   )
 }
 
-function JobForm({ initialInput, onDraft, onSaved, onCancel }: {
+function JobForm({ initialInput, rows, onDraft, onSaved, onCancel }: {
   initialInput: JobInput
+  rows: JobRecord[]
   onDraft: (input: JobInput | null) => void
   onSaved: (record: JobRecord) => void
   onCancel: () => void
@@ -163,6 +169,8 @@ function JobForm({ initialInput, onDraft, onSaved, onCancel }: {
   const [errors, setErrors] = useState<JobErrors>({})
   const [saveError, setSaveError] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [duplicateReviewed, setDuplicateReviewed] = useState(false)
+  const candidates = duplicateCandidates(rows, input)
   const [draftError, setDraftError] = useState(false)
   const pending = useRef<Promise<void>>(Promise.resolve())
   const saving = useRef(false)
@@ -171,6 +179,7 @@ function JobForm({ initialInput, onDraft, onSaved, onCancel }: {
 
   function changeInput(next: JobInput) {
     setInput(next)
+    setDuplicateReviewed(false)
     onDraft(next)
     pending.current = pending.current.catch(() => {}).then(() => writeDraft(next))
     pending.current.then(() => setDraftError(false), () => setDraftError(true))
@@ -182,8 +191,9 @@ function JobForm({ initialInput, onDraft, onSaved, onCancel }: {
     setBusy(true)
     try {
       await pending.current.catch(() => {})
-      await writeDraft(input)
-      onDraft(input)
+      const retained = Object.values(input).some(value => value.trim()) ? input : null
+      await writeDraft(retained)
+      onDraft(retained)
       onCancel()
     } catch {
       setDraftError(true)
@@ -211,6 +221,7 @@ function JobForm({ initialInput, onDraft, onSaved, onCancel }: {
       return
     }
 
+    if (candidates.length && !duplicateReviewed) return
     saving.current = true
     setBusy(true)
     setErrors({})
@@ -272,15 +283,67 @@ function JobForm({ initialInput, onDraft, onSaved, onCancel }: {
             onChange={(event) => changeInput({ ...input, notes: event.target.value })}
           />
         </div>
+        {candidates.length > 0 && <div role="status">
+          <p>Existing jobs at this address:</p>
+          <ul>{candidates.map(row => <li key={row.job.id}>{row.customer.name} — {row.property.address}</li>)}</ul>
+          <label><input type="checkbox" checked={duplicateReviewed} onChange={event => setDuplicateReviewed(event.target.checked)} /> Create a separate job anyway</label>
+        </div>}
         {draftError && <p role="alert" className="error">Draft could not be saved on this device. Keep this page open and retry.</p>}
         {saveError && <p className="error" role="alert">Couldn’t save on this device. Try again.</p>}
         <div className="actions">
           <button type="button" onClick={cancel}>Cancel</button>
-          <button className="primary" type="submit">{busy ? 'Saving…' : 'Save job'}</button>
+          <button className="primary" type="submit" disabled={candidates.length > 0 && !duplicateReviewed}>{busy ? 'Saving…' : 'Save job'}</button>
         </div>
       </fieldset>
     </form>
   )
+}
+
+function JobEditor({ record, rows, onSaved }: { record: JobRecord; rows: JobRecord[]; onSaved: (record: JobRecord) => void }) {
+  const [input, setInput] = useState<JobInput>({ customerName: record.customer.name, address: record.property.address, notes: record.job.notes })
+  const [status, setStatus] = useState(record.job.status)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [reviewed, setReviewed] = useState(false)
+  const saving = useRef(false)
+  const candidates = duplicateCandidates(rows.filter(row => row.job.id !== record.job.id), input)
+  const addressChanged = input.address.trim() !== record.property.address
+  const needsReview = addressChanged && candidates.length > 0
+  function change(next: JobInput) { setInput(next); setReviewed(false) }
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (saving.current || (needsReview && !reviewed)) return
+    const result = prepareJobUpdate(record, input, status, crypto.randomUUID(), new Date().toISOString())
+    if (!result.ok) { setError(Object.values(result.errors).join(' ')); return }
+    saving.current = true
+    setBusy(true)
+    setError('')
+    try {
+      await updateJob(result.mutation)
+      onSaved(result.mutation)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not update job.')
+    } finally {
+      saving.current = false
+      setBusy(false)
+    }
+  }
+  return <section className="panel detail">
+    <h2>Edit job</h2>
+    <form onSubmit={submit}>
+      <fieldset disabled={busy}>
+        <div className="field"><label htmlFor="edit-customer">Edit customer name</label><input id="edit-customer" required value={input.customerName} onChange={e => change({...input, customerName:e.target.value})} /></div>
+        <div className="field"><label htmlFor="edit-address">Edit property address</label><input id="edit-address" required value={input.address} onChange={e => change({...input, address:e.target.value})} /></div>
+        <div className="field"><label htmlFor="edit-notes">Edit notes</label><textarea id="edit-notes" value={input.notes} onChange={e => change({...input, notes:e.target.value})} /></div>
+        <div className="field"><label htmlFor="edit-status">Job status</label><select id="edit-status" value={status} onChange={e => setStatus(e.target.value as JobStatus)}>{statuses.map(value => <option key={value} value={value}>{statusLabel(value)}</option>)}</select></div>
+        {needsReview && <div><p>Other jobs at this address:</p><ul>{candidates.map(row => <li key={row.job.id}>{row.customer.name} — {row.property.address}</li>)}</ul><label><input type="checkbox" checked={reviewed} onChange={e => setReviewed(e.target.checked)} /> Keep these jobs separate</label></div>}
+        {error && <p role="alert">{error}</p>}
+        <button className="primary" disabled={needsReview && !reviewed} type="submit">Save changes</button>
+      </fieldset>
+    </form>
+    <h2>Activity history</h2>
+    <ul><li>Created — {new Date(record.job.createdAt).toLocaleString('en-AU')}</li>{(record.job.activity ?? []).map(event => <li key={event.id}>{event.kind === 'edited' ? 'Edited' : `Status: ${event.from} → ${event.to}`} — {new Date(event.at).toLocaleString('en-AU')}</li>)}</ul>
+  </section>
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
