@@ -63,16 +63,16 @@ function App() {
       <header className="topbar">
         <div className="topbar-inner">
           <span className="wordmark">Sheet Set</span>
-          <nav aria-label="Main navigation">
+          {(screen.name === 'dashboard' || screen.name === 'jobs') && <nav aria-label="Main navigation">
             <button type="button" aria-current={screen.name === 'dashboard' ? 'page' : undefined} onClick={() => setScreen({ name: 'dashboard' })}>Dashboard</button>
-            <button type="button" aria-current={screen.name === 'jobs' || screen.name === 'detail' || screen.name === 'new' ? 'page' : undefined} onClick={() => setScreen({ name: 'jobs' })}>Jobs</button>
-          </nav>
+            <button type="button" aria-current={screen.name === 'jobs' ? 'page' : undefined} onClick={() => setScreen({ name: 'jobs' })}>Jobs</button>
+          </nav>}
         </div>
       </header>
       <main>
         {screen.name === 'dashboard' && <>
           <div className="page-heading"><h1 ref={heading} tabIndex={-1}>Dashboard</h1><button className="primary" disabled={records.state !== 'ready'} onClick={() => setScreen({ name: 'new' })}>{draft ? 'Resume draft' : 'New job'}</button></div>
-          <div className="panel search"><label htmlFor="dashboard-search">Find a job</label><input id="dashboard-search" type="search" value={query} placeholder="Customer name or property address" onChange={e => { setQuery(e.target.value); setStatusFilter('all'); setShowArchived(false); setScreen({name:'jobs'}) }} /></div>
+          <form className="panel search" onSubmit={event => {event.preventDefault(); setStatusFilter('all'); setShowArchived(false); setScreen({name:'jobs'})}}><label htmlFor="dashboard-search">Find a job</label><input id="dashboard-search" type="search" value={query} placeholder="Customer name or property address" onChange={e => setQuery(e.target.value)} /><button type="submit" disabled={records.state !== 'ready'}>Search jobs</button>{query.trim() && records.state === 'ready' && <ul className="job-list">{searchJobs(rows.filter(row => row.job.status !== 'archived'), query).slice(0,5).map(record => <li key={record.job.id}><button type="button" className="job-row" onClick={() => setScreen({name:'detail',record})}>{record.property.address}<span className="customer">{record.customer.name}</span></button></li>)}</ul>}</form>
           {records.state === 'loading' && <p role="status">Loading jobs…</p>}
           {records.state === 'error' && <div className="panel empty"><p role="alert">Jobs could not be loaded.</p><button onClick={() => { setRecords({state:'loading'}); retryLoad(n => n + 1) }}>Try again</button></div>}
           {records.state === 'ready' && <>
