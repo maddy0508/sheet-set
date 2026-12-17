@@ -17,7 +17,11 @@ test('opens a new browser page offline after initial online setup and retains a 
   await expect(offline.getByRole('heading', { name: '12 Example Road' })).toBeVisible()
   await offline.reload()
   await offline.getByRole('searchbox').fill('Offline example')
-  await expect(offline.getByRole('button', { name: /12 Example Road/ })).toBeVisible()
+  const result = offline.locator('form.search').getByRole('button', { name: /12 Example Road/ })
+  await expect(result).toBeVisible()
+  await result.click()
+  await expect(offline.getByRole('heading', { name: '12 Example Road' })).toBeVisible()
+  await expect(offline.getByRole('definition').filter({ hasText: 'Offline example' })).toBeVisible()
 })
 
 test('business settings are editable, persist locally and protect unsaved edits', async ({ page }) => {
