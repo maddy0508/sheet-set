@@ -1,7 +1,7 @@
 import { replayOutbox } from '../../../packages/jobs/sync.ts'
 import type { BackendConfig } from '../../../packages/jobs/supabase-transport.ts'
 import { connectJobTransport } from '../../../packages/jobs/supabase-transport.ts'
-import { bindWorkspace, readOutbox, recordOutboxOutcome } from './job-store'
+import { bindWorkspace, readOutbox, recordOutboxOutcome, mergeIncomingJobs } from './job-store'
 
 // Integration entry point: call only from the future authenticated app controller.
 // No automatic upload or local ownership adoption occurs on application startup.
@@ -10,6 +10,9 @@ export async function syncLocalJobs(config:BackendConfig,accessToken:string,adop
   return navigator.locks.request('sheet-set-job-sync',async()=>{
     const transport=await connectJobTransport(config,accessToken)
     if(adoptLocalData)await bindWorkspace(transport.workspace,true)
-    return replayOutbox({workspace:transport.workspace,read:readOutbox,send:transport.send,record:(id,outcome)=>recordOutboxOutcome(transport.workspace,id,outcome)})
+    const outcome=await replayOutbox({workspace:transport.workspace,read:readOutbox,send:transport.send,record:(id,outcome)=>recordOutboxOutcome(transport.workspace,id,outcome)})
+    if(outcome!=='complete')return {outcome,received:0,held:0}
+    const remote=await transport.pull()
+    return {outcome,...await mergeIncomingJobs(transport.workspace,remote)}
   })
 }

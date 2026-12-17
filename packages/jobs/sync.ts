@@ -12,7 +12,7 @@ export function mutationRevision(m:JobMutation) {
 }
 export interface ReplayDependencies {
   workspace: Workspace
-  read:()=>Promise<{workspace:Workspace|null;entries:OutboxEntry[]}>
+  read:()=>Promise<{workspace:Workspace|null;entries:OutboxEntry[];baselines?:Record<string,number>}>
   send:(m:JobMutation)=>Promise<SyncOutcome>
   record:(id:string,outcome:RecordedOutcome)=>Promise<void>
 }
@@ -25,9 +25,10 @@ export async function replayOutbox(deps:ReplayDependencies):Promise<'complete'|'
   let blocked=false
   for (const entry of entries) {
     const m=entry.mutation
-    if (m.job.id!==jobId) { jobId=m.job.id;nextRevision=0;blocked=false }
+    if (m.job.id!==jobId) { jobId=m.job.id;const baseline=snapshot.baselines?.[jobId];nextRevision=baseline===undefined?0:baseline+1;blocked=false }
     if (blocked) continue
     const revision=mutationRevision(m)
+    if(entry.state==='applied'&&entry.id===m.id&&revision<nextRevision)continue
     if (entry.id!==m.id || revision!==nextRevision || !Number.isSafeInteger(revision) || (revision===0 ? m.type!=='job.create' : m.type!=='job.update')) {blocked=true;continue}
     if (entry.state==='applied') {nextRevision++;continue}
     if (entry.state!=='pending') {blocked=true;continue}

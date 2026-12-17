@@ -103,9 +103,9 @@ function HostedAccess({render}:{render:(controls:ConnectedControls)=>ReactNode})
       const result=await syncLocalJobs(config,token)
       if(operation.current!==generation)return
       setSyncVersion(v=>v+1)
-      if(result==='auth'){setSession(null);setMessage('Session rejected. Sign in again.')}
-      else if(result==='retry')setMessage('Sync interrupted. Pending changes retained; retry when connected.')
-      else setMessage('Replay finished. Check pending and conflict counts. Incoming sync is not yet available.')
+      if(result.outcome==='auth'){setSession(null);setMessage('Session rejected. Sign in again.')}
+      else if(result.outcome==='retry')setMessage('Sync interrupted. Pending changes retained; retry when connected.')
+      else setMessage('Job sync complete. '+result.received+' server jobs checked; '+result.held+' held for review. Local job details preserved where changes are pending.')
     }catch{if(operation.current===generation)setMessage('Sync unavailable. Saved changes retained.')}
     finally{running.current=false;setBusy(false)}
   }

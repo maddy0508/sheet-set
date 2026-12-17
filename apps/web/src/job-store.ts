@@ -16,6 +16,7 @@ import {measureRoof} from '../../../packages/jobs/roof-model.ts'
 import {buildRoof3d} from '../../../packages/jobs/roof-3d.ts'
 import type {RoofPlane} from '../../../packages/jobs/roof-model.ts'
 import type { RoofMeasurementRevision } from '../../../packages/jobs/roof-geometry.ts'
+import {planIncomingJobs} from '../../../packages/jobs/incoming-jobs.ts'
 import { sameWorkspace } from '../../../packages/jobs/sync.ts'
 import type { OutboxEntry, RecordedOutcome, Workspace } from '../../../packages/jobs/sync.ts'
 import type { CreateJobMutation, Customer, Job, JobRecord, Property, JobInput, UpdateJobMutation } from '../../../packages/jobs/jobs'
@@ -192,14 +193,15 @@ export async function saveBusinessSettings(previous: BusinessSettings, details: 
   } finally { db.close() }
 }
 
-export async function readOutbox():Promise<{workspace:Workspace|null;entries:OutboxEntry[]}> {
+export async function readOutbox():Promise<{workspace:Workspace|null;entries:OutboxEntry[];baselines?:Record<string,number>}> {
   const db=await openDatabase()
   try {
     const tx=db.transaction(['outbox','syncMeta'],'readonly')
     const entries=tx.objectStore('outbox').getAll()
     const binding=tx.objectStore('syncMeta').get('workspace')
+    const checkpoints=tx.objectStore('syncMeta').get('job-baselines')
     await committed(tx)
-    return {workspace:binding.result?.workspace??null,entries:entries.result as OutboxEntry[]}
+    return {workspace:binding.result?.workspace??null,entries:entries.result as OutboxEntry[],baselines:checkpoints.result?.baselines??{}}
   } finally {db.close()}
 }
 export async function bindWorkspace(workspace:Workspace,confirmed:boolean):Promise<void>{
@@ -439,4 +441,26 @@ export async function saveInvoiceTemplate(file:Blob):Promise<InvoiceTemplate>{
  const record:InvoiceTemplate={id:'invoice-template',sha256:invoiceTemplateSha256,blob,importedAt:new Date().toISOString()}
  const db=await openDatabase()
  try{const tx=db.transaction('settings','readwrite',{durability:'strict'}),completion=committed(tx);tx.objectStore('settings').put(record);await completion;return record}finally{db.close()}
+}
+
+export async function mergeIncomingJobs(workspace:Workspace,remote:JobRecord[]):Promise<{received:number;held:number}>{
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction([...jobStores,'outbox','syncMeta'],'readwrite',{durability:'strict'}),done=committed(tx)
+  const jobs=tx.objectStore('jobs'),customers=tx.objectStore('customers'),properties=tx.objectStore('properties'),meta=tx.objectStore('syncMeta')
+  const js=jobs.getAll(),cs=customers.getAll(),ps=properties.getAll(),entries=tx.objectStore('outbox').getAll(),binding=meta.get('workspace'),checkpoints=meta.get('job-baselines')
+  let result={received:0,held:0}
+  checkpoints.onsuccess=()=>{
+   try{
+    if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace changed.')
+    const c=new Map((cs.result as Customer[]).map(r=>[r.id,r])),p=new Map((ps.result as Property[]).map(r=>[r.id,r]))
+    const local=(js.result as Job[]).map(job=>{const customer=c.get(job.customerId),property=p.get(job.propertyId);if(!customer||!property)throw Error('Incomplete links');return {job,customer,property}})
+    const plan=planIncomingJobs(local,entries.result as OutboxEntry[],remote)
+    const baselines={...(checkpoints.result?.baselines??{})}
+    for(const row of plan.accepted){jobs.put(row.job);customers.put(row.customer);properties.put(row.property);baselines[row.job.id]=row.job.revision??0}
+    meta.put({id:'job-baselines',baselines});result={received:plan.accepted.length,held:plan.held}
+   }catch{tx.abort()}
+  }
+  await done;return result
+ }finally{db.close()}
 }

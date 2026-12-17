@@ -1,6 +1,8 @@
+import {parseJobSnapshot} from './incoming-jobs.ts'
+import type {JobRecord} from './jobs.ts'
 import type { JobMutation, SyncOutcome, Workspace } from './sync.ts'
 export type BackendConfig={projectUrl:string;publishableKey:string}
-export interface JobTransport {workspace:Workspace;send:(mutation:JobMutation)=>Promise<SyncOutcome>}
+export interface JobTransport {workspace:Workspace;send:(mutation:JobMutation)=>Promise<SyncOutcome>;pull:()=>Promise<JobRecord[]>}
 export async function connectJobTransport(config:BackendConfig,accessToken:string,request:typeof fetch=fetch):Promise<JobTransport> {
   const url=validateBackendConfig(config)
   if(!accessToken)throw Error('Invalid backend session.')
@@ -10,7 +12,7 @@ export async function connectJobTransport(config:BackendConfig,accessToken:strin
   if (!identity.ok) throw Error('Operator session not verified.')
   const ownerId:unknown=await identity.json()
   if(typeof ownerId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ownerId))throw Error('Invalid operator identity.')
-  return {workspace:{origin:url.origin,ownerId},send:async mutation=>{
+  return {workspace:{origin:url.origin,ownerId},pull:async()=>{const response=await rpc('read_job_snapshot',{});if(!response.ok)throw Error('Incoming sync HTTP '+response.status);return parseJobSnapshot(await response.json())},send:async mutation=>{
     try {
       const response=await rpc('apply_job_mutation',{p_mutation:mutation})
       if(response.status===401||response.status===403)return {kind:'auth'}

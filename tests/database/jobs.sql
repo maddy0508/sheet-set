@@ -66,3 +66,11 @@ select pg_temp.assert_true(public.reserve_roof_inference(),'second reservation')
 select pg_temp.assert_true(public.reserve_roof_inference(),'third reservation');
 select pg_temp.assert_true(not public.reserve_roof_inference(),'daily pilot cap');
 reset role;
+
+select pg_temp.assert_true(not has_function_privilege('anon','public.read_job_snapshot()','EXECUTE'),'anonymous snapshot denied');
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+select pg_temp.assert_true(jsonb_array_length(public.read_job_snapshot())=1 and (public.read_job_snapshot()#>>'{0,job,revision}')::int=1,'complete joined snapshot');
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+do $$ begin begin perform public.read_job_snapshot(); raise exception 'FAIL: nonoperator snapshot'; exception when insufficient_privilege then null; end; end $$;
+reset role;

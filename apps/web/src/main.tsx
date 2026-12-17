@@ -55,7 +55,7 @@ function App({connected}:{connected?:ConnectedControls}) {
       () => { if (active) setRecords({ state: 'error' }) },
     )
     return () => { active = false }
-  }, [loadAttempt])
+  }, [loadAttempt, connected?.syncVersion])
 
   useEffect(() => {
     if (restoreFocus.current) heading.current?.focus()
@@ -104,7 +104,7 @@ function App({connected}:{connected?:ConnectedControls}) {
         </div>
       </header>
       <main>
-        {connected && <section className="panel detail sync-panel" aria-label="Server connection"><p>Verified operator · Outbound job sync only</p><div className="actions"><button disabled={connected.busy || !connection.online} onClick={connected.sync}>Sync jobs</button><button disabled={connected.busy} onClick={connected.signOut}>Sign out</button></div>{connected.message && <p role="status">{connected.message}</p>}</section>}
+        {connected && <section className="panel detail sync-panel" aria-label="Server connection"><p>Verified operator · Job records sync</p><div className="actions"><button disabled={connected.busy || !connection.online} onClick={connected.sync}>Sync jobs</button><button disabled={connected.busy} onClick={connected.signOut}>Sign out</button></div>{connected.message && <p role="status">{connected.message}</p>}</section>}
         {screen.name === 'maps' && <><h1 className="section-title" ref={heading} tabIndex={-1}>Maps</h1><Suspense fallback={<p role="status">Loading Maps…</p>}><MapsWorkspace rows={rows} initialJobId={mapJobId} online={connection.online} onDirty={setMapDirty} onOpenJob={record=>{if(mapDirty&&!window.confirm('Discard unconfirmed property location?'))return;setScreen({name:'detail',record})}} onNewJob={()=>setScreen({name:'new'})}/></Suspense></>}
         {screen.name === 'settings' && <><h1 className="section-title" ref={heading} tabIndex={-1}>Settings</h1><Settings onDirty={setSettingsDirty} /></>}
         {screen.name === 'dashboard' && <>
@@ -113,7 +113,7 @@ function App({connected}:{connected?:ConnectedControls}) {
           {records.state === 'loading' && <p role="status">Loading jobs…</p>}
           {records.state === 'error' && <div className="panel empty"><p role="alert">Jobs could not be loaded.</p><button onClick={() => { setRecords({state:'loading'}); retryLoad(n => n + 1) }}>Try again</button></div>}
           {records.state === 'ready' && <>
-            <p className="storage-status">{connected ? 'Connected workspace · Outbound only' : 'Device records only · Server sync not connected'}{pendingCount !== null && <> · {pendingCount} pending changes</>}{conflictCount>0 && <> · {conflictCount} require review</>}</p>
+            <p className="storage-status">{connected ? 'Connected workspace · Job records sync' : 'Device records only · Server sync not connected'}{pendingCount !== null && <> · {pendingCount} pending changes</>}{conflictCount>0 && <> · {conflictCount} require review</>}</p>
             <div className="metric-grid">{statuses.filter(status => status !== 'archived').map(status => <button key={status} className="panel metric" onClick={() => {setQuery('');setStatusFilter(status);setShowArchived(false);setScreen({name:'jobs'})}}><span>{statusLabel(status)} jobs</span><strong>{rows.filter(row => row.job.status === status).length}</strong></button>)}</div>
             <section className="panel"><h2 className="panel-title">Recent jobs</h2>{rows.filter(row => row.job.status !== 'archived').length === 0 ? <p className="empty">No jobs yet</p> : <ul className="job-list">{rows.filter(row => row.job.status !== 'archived').slice(0,5).map(record => <li key={record.job.id}><button className="job-row" onClick={() => setScreen({name:'detail',record})}><span><strong>{record.property.address}</strong><span className="customer">{record.customer.name}</span></span><span className="status">{statusLabel(record.job.status)}</span></button></li>)}</ul>}</section>
           </>}
@@ -199,7 +199,7 @@ function App({connected}:{connected?:ConnectedControls}) {
             </div>
             <div className="panel detail">
               <p className="storage-status">Saved on this device</p>
-              <p>{!connected || pendingCount===null ? 'Pending server sync' : (jobPending[screen.record.job.id]??0)>0 ? 'Pending server sync' : 'Local job mutations acknowledged; incoming sync not available'}</p>
+              <p>{!connected || pendingCount===null ? 'Pending server sync' : (jobPending[screen.record.job.id]??0)>0 ? 'Pending server sync' : 'Local job changes acknowledged'}</p>
               <dl>
                 <div><dt>Customer name</dt><dd>{screen.record.customer.name}</dd></div>
                 {screen.record.job.notes && (

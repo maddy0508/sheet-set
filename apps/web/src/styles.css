@@ -185,3 +185,5 @@ h1,h2{color:#edf5f7;text-shadow:0 1px 1px #0004}
 .auth-shell .brand-logo{margin-bottom:20px}
 @media(min-width:820px){.topbar nav{background:linear-gradient(145deg,#13313cdd,#09202be0 60%,#112c35cc);border-right:1px solid #385a65;height:calc(100vh - 92px)}}
 @media(max-width:819px){.topbar-inner{padding:10px 16px;gap:8px}.topbar .brand-logo{width:116px;height:56px}.topbar nav{gap:4px}.topbar nav button{letter-spacing:.035em}.connection{font-size:10px}.sync-panel{margin-bottom:16px}.sync-panel>p{flex-basis:100%}.sync-panel>.actions{width:100%;justify-content:flex-end}main{padding-top:16px}}
+
+.topbar nav button:not([aria-current]){background:transparent!important;box-shadow:none!important}
