@@ -11,7 +11,7 @@ select pg_temp.assert_true(not has_table_privilege('anon','public.jobs','SELECT'
 set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
 select pg_temp.assert_true(public.current_sheet_set_operator()='00000000-0000-4000-8000-000000000001'::uuid,'operator verified');
-do $
+do $$
 declare
   create_payload jsonb := '{"id":"10000000-0000-4000-8000-000000000001","type":"job.create","version":1,"customer":{"id":"20000000-0000-4000-8000-000000000001","name":"Example"},"property":{"id":"30000000-0000-4000-8000-000000000001","address":"Example Street"},"job":{"id":"40000000-0000-4000-8000-000000000001","customerId":"20000000-0000-4000-8000-000000000001","propertyId":"30000000-0000-4000-8000-000000000001","status":"draft","notes":"","createdAt":"2026-12-17T00:00:00Z"}}';
   update_payload jsonb;
