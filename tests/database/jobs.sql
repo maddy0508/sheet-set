@@ -3,13 +3,15 @@ insert into sheet_set_private.operator (owner_id) values ('00000000-0000-4000-80
 create function pg_temp.assert_true(value boolean, description text) returns void language plpgsql as $$
 begin if value is distinct from true then raise exception 'FAIL: %',description; end if; end $$;
 select pg_temp.assert_true(not has_function_privilege('anon','public.apply_job_mutation(jsonb)','EXECUTE'),'anonymous RPC denied');
+select pg_temp.assert_true(not has_function_privilege('anon','public.current_sheet_set_operator()','EXECUTE'),'anonymous identity denied');
 select pg_temp.assert_true(not has_function_privilege('service_role','public.apply_job_mutation(jsonb)','EXECUTE'),'service role RPC not exposed');
 select pg_temp.assert_true(not has_table_privilege('authenticated','public.jobs','INSERT'),'direct job writes denied');
 select pg_temp.assert_true(not has_table_privilege('authenticated','sheet_set_private.mutation_receipts','SELECT'),'receipts private');
 select pg_temp.assert_true(not has_table_privilege('anon','public.jobs','SELECT'),'anonymous reads denied');
 set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
-do $$
+select pg_temp.assert_true(public.current_sheet_set_operator()='00000000-0000-4000-8000-000000000001'::uuid,'operator verified');
+do $
 declare
   create_payload jsonb := '{"id":"10000000-0000-4000-8000-000000000001","type":"job.create","version":1,"customer":{"id":"20000000-0000-4000-8000-000000000001","name":"Example"},"property":{"id":"30000000-0000-4000-8000-000000000001","address":"Example Street"},"job":{"id":"40000000-0000-4000-8000-000000000001","customerId":"20000000-0000-4000-8000-000000000001","propertyId":"30000000-0000-4000-8000-000000000001","status":"draft","notes":"","createdAt":"2026-12-17T00:00:00Z"}}';
   update_payload jsonb;
@@ -41,6 +43,7 @@ select pg_temp.assert_true((select count(*)=0 from public.jobs),'other account s
 select pg_temp.assert_true((select count(*)=0 from public.customers),'other account sees no customers');
 select pg_temp.assert_true((select count(*)=0 from public.properties),'other account sees no properties');
 do $$ begin
+  begin perform public.current_sheet_set_operator(); raise exception 'FAIL: non-operator identity accepted'; exception when insufficient_privilege then null; end;
   begin perform public.apply_job_mutation('{}'); raise exception 'FAIL: non-operator mutation accepted';
   exception when insufficient_privilege then null; end;
 end $$;

@@ -1,0 +1,32 @@
+import type { JobMutation, SyncOutcome, Workspace } from './sync.ts'
+export type BackendConfig={projectUrl:string;publishableKey:string}
+export interface JobTransport {workspace:Workspace;send:(mutation:JobMutation)=>Promise<SyncOutcome>}
+export async function connectJobTransport(config:BackendConfig,accessToken:string,request:typeof fetch=fetch):Promise<JobTransport> {
+  const url=new URL(config.projectUrl)
+  if(url.protocol!=='https:' || !/^[a-z0-9]+\.supabase\.co$/.test(url.hostname) || url.port || url.pathname!=='/' || url.search || url.hash || url.username || url.password || !config.publishableKey.startsWith('sb_publishable_') || !accessToken) throw Error('Invalid backend configuration or session.')
+  const headers={'apikey':config.publishableKey,'Authorization':'Bearer '+accessToken,'Content-Type':'application/json'}
+  const rpc=(name:string,payload:unknown)=>request(url.origin+'/rest/v1/rpc/'+name,{method:'POST',headers,body:JSON.stringify(payload),cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(15000)})
+  const identity=await rpc('current_sheet_set_operator',{})
+  if (!identity.ok) throw Error('Operator session not verified.')
+  const ownerId:unknown=await identity.json()
+  if(typeof ownerId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ownerId))throw Error('Invalid operator identity.')
+  return {workspace:{origin:url.origin,ownerId},send:async mutation=>{
+    try {
+      const response=await rpc('apply_job_mutation',{p_mutation:mutation})
+      if(response.status===401||response.status===403)return {kind:'auth'}
+      if(!response.ok){
+        if(response.status===400||response.status===409||response.status===422) {
+          const body=await response.json()
+          if(typeof body?.code==='string' && /^(22|23)[0-9A-Z]{3}$/.test(body.code))return {kind:'failed',code:body.code}
+        }
+        return {kind:'retry'}
+      }
+      const body=await response.json()
+      const rev=body?.revision
+      const validRevision=Number.isSafeInteger(rev)&&rev>=0
+      if(body?.status==='applied'&&validRevision)return {kind:'applied',revision:rev}
+      if(body?.status==='conflict'&&(validRevision||rev===null))return {kind:'conflict',revision:rev}
+      return {kind:'retry'}
+    }catch{return {kind:'retry'}}
+  }}
+}

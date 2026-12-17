@@ -1,7 +1,9 @@
+import { sameWorkspace } from '../../../packages/jobs/sync.ts'
+import type { OutboxEntry, RecordedOutcome, Workspace } from '../../../packages/jobs/sync.ts'
 import type { CreateJobMutation, Customer, Job, JobRecord, Property, JobInput, UpdateJobMutation } from '../../../packages/jobs/jobs'
 
 const databaseName = 'sheet-set'
-const databaseVersion = 3
+const databaseVersion = 4
 const jobStores = ['customers', 'properties', 'jobs']
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -10,7 +12,7 @@ function openDatabase(): Promise<IDBDatabase> {
     let blocked = false
 
     request.onupgradeneeded = () => {
-      for (const store of [...jobStores, 'outbox', 'drafts', 'settings']) {
+      for (const store of [...jobStores, 'outbox', 'drafts', 'settings', 'syncMeta']) {
         if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store, { keyPath: 'id' })
       }
     }
@@ -170,4 +172,48 @@ export async function saveBusinessSettings(previous: BusinessSettings, details: 
     }
     return next
   } finally { db.close() }
+}
+
+export async function readOutbox():Promise<{workspace:Workspace|null;entries:OutboxEntry[]}> {
+  const db=await openDatabase()
+  try {
+    const tx=db.transaction(['outbox','syncMeta'],'readonly')
+    const entries=tx.objectStore('outbox').getAll()
+    const binding=tx.objectStore('syncMeta').get('workspace')
+    await committed(tx)
+    return {workspace:binding.result?.workspace??null,entries:entries.result as OutboxEntry[]}
+  } finally {db.close()}
+}
+export async function bindWorkspace(workspace:Workspace,confirmed:boolean):Promise<void>{
+  if(!confirmed)throw Error('Explicit adoption of local data is required.')
+  const db=await openDatabase()
+  try {
+    const tx=db.transaction('syncMeta','readwrite',{durability:'strict'})
+    const completion=committed(tx)
+    const store=tx.objectStore('syncMeta')
+    const req=store.get('workspace')
+    let conflict=false
+    req.onsuccess=()=>{
+      const existing=req.result?.workspace
+      if(existing && !sameWorkspace(existing,workspace)){conflict=true;tx.abort()}
+      else if(!existing)store.add({id:'workspace',workspace})
+    }
+    try {await completion} catch(error){if(conflict)throw Error('Local data belongs to a different workspace.');throw error}
+  } finally {db.close()}
+}
+export async function recordOutboxOutcome(workspace:Workspace,id:string,outcome:RecordedOutcome):Promise<void>{
+  const db=await openDatabase()
+  try {
+    const tx=db.transaction(['outbox','syncMeta'],'readwrite',{durability:'strict'})
+    const completion=committed(tx)
+    const binding=tx.objectStore('syncMeta').get('workspace')
+    const outbox=tx.objectStore('outbox')
+    const entry=outbox.get(id)
+    let conflict=false
+    entry.onsuccess=()=>{
+      if(!sameWorkspace(binding.result?.workspace??null,workspace)||entry.result?.state!=='pending'){conflict=true;tx.abort();return}
+      outbox.put({...entry.result,state:outcome.kind,outcome})
+    }
+    try{await completion}catch(error){if(conflict)throw Error('Outbox state changed; reload before retrying.');throw error}
+  } finally{db.close()}
 }
