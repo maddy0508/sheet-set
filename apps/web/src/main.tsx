@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -62,7 +63,7 @@ function App() {
     <>
       <header className="topbar">
         <div className="topbar-inner">
-          <span className="wordmark">Sheet Set</span>
+          <img className="brand-logo" src={`${import.meta.env.BASE_URL}assets/sheet-set-logo.webp`} alt="Sheet Set" width={165} height={80} />
           {(screen.name === 'dashboard' || screen.name === 'jobs') && <nav aria-label="Main navigation">
             <button type="button" aria-current={screen.name === 'dashboard' ? 'page' : undefined} onClick={() => setScreen({ name: 'dashboard' })}>Dashboard</button>
             <button type="button" aria-current={screen.name === 'jobs' ? 'page' : undefined} onClick={() => setScreen({ name: 'jobs' })}>Jobs</button>

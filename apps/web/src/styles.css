@@ -16,7 +16,7 @@
   --muted: #a0b8d0;
   --focus: #1fb6c9;
   --metal: #526f8d;
-  --header-height: 72px;
+  --header-height: 104px;
   --sidebar-width: 220px;
   --radius: 6px;
   font-size: 14px;
@@ -115,3 +115,6 @@ input[type="checkbox"] { width: 18px; min-height: 18px; margin-inline: 8px; vert
   .metric { letter-spacing: .03em; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+
+.brand-logo { display: block; width: 165px; height: 80px; object-fit: contain; flex-shrink: 0; }
+@media (max-width: 819px) { .brand-logo { width: 132px; height: 64px; } }

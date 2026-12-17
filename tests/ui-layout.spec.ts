@@ -1,0 +1,18 @@
+import { expect, test } from '@playwright/test'
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test('branded Dashboard and Jobs fit ' + viewport.width + 'px', async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport)
+    await page.goto('/')
+    await expect(page.getByText('No jobs yet')).toBeVisible()
+    const logo = page.getByRole('img', { name: 'Sheet Set' })
+    await expect(logo).toBeVisible()
+    await expect.poll(() => logo.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth > 0)).toBe(true)
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await page.screenshot({ path: testInfo.outputPath('dashboard.png'), fullPage: true })
+    await page.getByRole('navigation').getByRole('button', { name: 'Jobs', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible()
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await page.screenshot({ path: testInfo.outputPath('jobs.png'), fullPage: true })
+  })
+}
