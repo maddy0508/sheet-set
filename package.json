@@ -15,6 +15,7 @@
     "build:sheetset": "npm run typecheck && vite build apps/web --mode sheetset && node scripts/generate-offline-shell.mjs"
   },
   "dependencies": {
+    "maplibre-gl": "5.24.2",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },

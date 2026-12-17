@@ -1,3 +1,4 @@
+import type { Locator, PropertyLocationRevision } from '../../../packages/jobs/vicmap.ts'
 import { measurePlane } from '../../../packages/jobs/roof-geometry.ts'
 import type { PointMm, RoofMeasurementRevision } from '../../../packages/jobs/roof-geometry.ts'
 import { sameWorkspace } from '../../../packages/jobs/sync.ts'
@@ -5,7 +6,7 @@ import type { OutboxEntry, RecordedOutcome, Workspace } from '../../../packages/
 import type { CreateJobMutation, Customer, Job, JobRecord, Property, JobInput, UpdateJobMutation } from '../../../packages/jobs/jobs'
 
 const databaseName = 'sheet-set'
-const databaseVersion = 5
+const databaseVersion = 6
 const jobStores = ['customers', 'properties', 'jobs']
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -14,7 +15,7 @@ function openDatabase(): Promise<IDBDatabase> {
     let blocked = false
 
     request.onupgradeneeded = () => {
-      for (const store of [...jobStores, 'outbox', 'drafts', 'settings', 'syncMeta', 'roofMeasurements']) {
+      for (const store of [...jobStores, 'outbox', 'drafts', 'settings', 'syncMeta', 'roofMeasurements', 'propertyLocations']) {
         if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store, { keyPath: 'id' })
       }
     }
@@ -248,4 +249,40 @@ export async function saveRoofMeasurement(jobId:string,expectedRevision:number,v
     try{await completion}catch(error){if(conflict)throw Error('Job or measurement revision changed. Reopen the job before saving.');throw error}
     return record
   }finally{db.close()}
+}
+
+export async function listPropertyLocations(jobId:string):Promise<PropertyLocationRevision[]>{
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction('propertyLocations','readonly')
+  const request=tx.objectStore('propertyLocations').getAll()
+  await committed(tx)
+  return (request.result as PropertyLocationRevision[]).filter(row=>row.jobId===jobId).sort((a,b)=>b.revision-a.revision)
+ }finally{db.close()}
+}
+export async function savePropertyLocation(jobId:string,jobAddress:string,expectedRevision:number,locator:Locator):Promise<PropertyLocationRevision>{
+ const record:PropertyLocationRevision={...locator,id:crypto.randomUUID(),jobId,jobAddress,revision:expectedRevision+1,confirmedAt:new Date().toISOString()}
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['jobs','properties','propertyLocations'],'readwrite',{durability:'strict'})
+  const completion=committed(tx),jobs=tx.objectStore('jobs'),properties=tx.objectStore('properties'),locations=tx.objectStore('propertyLocations')
+  let conflict=false
+  const fail=()=>{conflict=true;tx.abort()}
+  const job=jobs.get(jobId)
+  job.onsuccess=()=>{
+   if(!job.result){fail();return}
+   const property=properties.get(job.result.propertyId)
+   property.onsuccess=()=>{
+    if(property.result?.address!==jobAddress){fail();return}
+    const history=locations.getAll()
+    history.onsuccess=()=>{
+     const revision=(history.result as PropertyLocationRevision[]).filter(row=>row.jobId===jobId).reduce((n,row)=>Math.max(n,row.revision),0)
+     if(revision!==expectedRevision){fail();return}
+     locations.add(record)
+    }
+   }
+  }
+  try{await completion}catch(error){if(conflict)throw Error('Job address or location revision changed. Reopen the workspace.');throw error}
+  return record
+ }finally{db.close()}
 }

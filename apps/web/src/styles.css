@@ -138,3 +138,13 @@ h1[tabindex="-1"]:focus { outline: none; }
 .roof-results div + div { margin-top: 0; }
 .roof-results dd { font-size: 20px; font-weight: 700; }
 .roof-measurement summary { margin-top: 16px; cursor: pointer; }
+
+.maps-layout { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(290px, 1fr); gap: 16px; align-items: start; }
+.map-viewport { min-width: 0; overflow: hidden; padding: 0 0 12px; }
+.map-canvas { min-height: 440px; height: min(65vh,700px); width: 100%; background: #102028; }
+.map-viewport > p, .map-viewport > button { margin: 10px 12px; }
+.map-controls { max-width: none; }
+.map-controls form, .map-controls h3 { margin-top: 20px; }
+.locator-selection { padding: 12px; margin-top: 12px; overflow-wrap: anywhere; }
+.maplibregl-ctrl-attrib { color: #162027; }
+@media(max-width: 1100px) { .maps-layout { grid-template-columns: minmax(0,1fr); } .map-canvas { min-height: 320px; height: 45vh; } }

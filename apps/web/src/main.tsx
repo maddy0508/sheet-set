@@ -7,6 +7,7 @@ import type { JobErrors, JobInput, JobRecord, JobStatus } from '../../../package
 import { listJobs, saveJob, readDraft, writeDraft, updateJob, readOutbox } from './job-store'
 import { Settings } from './settings'
 import { RoofMeasurement } from './roof-measurement'
+import { MapsWorkspace } from './maps-workspace'
 import { AppAccess } from './app-access'
 import type { ConnectedControls } from './app-access'
 import { useConnection } from './offline'
@@ -17,12 +18,13 @@ const emptyInput: JobInput = { customerName: '', address: '', notes: '' }
 const statuses: JobStatus[] = ['draft', 'active', 'completed', 'archived']
 const statusLabel = (status: JobStatus) => status[0]!.toUpperCase() + status.slice(1)
 
-type Screen = { name: 'dashboard' | 'jobs' | 'settings' | 'new' } | { name: 'detail'; record: JobRecord }
+type Screen = { name: 'dashboard' | 'jobs' | 'maps' | 'settings' | 'new' } | { name: 'detail'; record: JobRecord }
 type Records = { state: 'loading' | 'error' } | { state: 'ready'; rows: JobRecord[] }
 
 function App({connected}:{connected?:ConnectedControls}) {
   const [settingsDirty, setSettingsDirty] = useState(false)
   const [measurementDirty,setMeasurementDirty]=useState(false)
+  const [mapJobId,setMapJobId]=useState<string|null>(null)
   const connection = useConnection()
   const [draft, setDraft] = useState<JobInput | null>(null)
   const [screen, setScreen] = useState<Screen>({ name: 'dashboard' })
@@ -57,7 +59,7 @@ function App({connected}:{connected?:ConnectedControls}) {
     restoreFocus.current = true
   }, [screen.name])
 
-  function navigate(name: 'dashboard' | 'jobs' | 'settings') {
+  function navigate(name: 'dashboard' | 'jobs' | 'maps' | 'settings') {
     if (name === screen.name) return
     if (screen.name === 'settings' && settingsDirty && !window.confirm('Discard unsaved settings changes?')) return
     setSettingsDirty(false)
@@ -88,9 +90,10 @@ function App({connected}:{connected?:ConnectedControls}) {
       <header className="topbar">
         <div className="topbar-inner">
           <img className="brand-logo" src={`${import.meta.env.BASE_URL}assets/sheet-set-logo.webp`} alt="Sheet Set" width={165} height={80} />
-          {(screen.name === 'dashboard' || screen.name === 'jobs' || screen.name === 'settings') && <nav aria-label="Main navigation">
+          {(screen.name === 'dashboard' || screen.name === 'jobs' || screen.name === 'maps' || screen.name === 'settings') && <nav aria-label="Main navigation">
             <button type="button" aria-current={screen.name === 'dashboard' ? 'page' : undefined} onClick={() => navigate('dashboard')}>Dashboard</button>
             <button type="button" aria-current={screen.name === 'jobs' ? 'page' : undefined} onClick={() => navigate('jobs')}>Jobs</button>
+            <button type="button" aria-current={screen.name === 'maps' ? 'page' : undefined} onClick={() => navigate('maps')}>Maps</button>
             <button type="button" aria-current={screen.name === 'settings' ? 'page' : undefined} onClick={() => navigate('settings')}>Settings</button>
           </nav>}
           <div className="connection" role="status"><span>{connection.online ? 'Online' : 'Offline'}</span><span>{connection.shell}</span></div>
@@ -98,6 +101,7 @@ function App({connected}:{connected?:ConnectedControls}) {
       </header>
       <main>
         {connected && <section className="panel detail sync-panel" aria-label="Server connection"><p>Verified operator · Outbound job sync only</p><div className="actions"><button disabled={connected.busy || !connection.online} onClick={connected.sync}>Sync jobs</button><button disabled={connected.busy} onClick={connected.signOut}>Sign out</button></div>{connected.message && <p role="status">{connected.message}</p>}</section>}
+        {screen.name === 'maps' && <><h1 className="section-title" ref={heading} tabIndex={-1}>Maps</h1><MapsWorkspace rows={rows} initialJobId={mapJobId} online={connection.online} onOpenJob={record=>setScreen({name:'detail',record})} onNewJob={()=>setScreen({name:'new'})}/></>}
         {screen.name === 'settings' && <><h1 className="section-title" ref={heading} tabIndex={-1}>Settings</h1><Settings onDirty={setSettingsDirty} /></>}
         {screen.name === 'dashboard' && <>
           <div className="page-heading"><h1 ref={heading} tabIndex={-1}>Dashboard</h1><button className="primary" disabled={records.state !== 'ready'} onClick={() => setScreen({ name: 'new' })}>{draft ? 'Resume draft' : 'New job'}</button></div>
@@ -199,6 +203,7 @@ function App({connected}:{connected?:ConnectedControls}) {
                 )}
               </dl>
             </div>
+            <div className="panel detail"><button onClick={()=>{if(measurementDirty&&!window.confirm('Discard unsaved measurement changes?'))return;setMapJobId(screen.record.job.id);setScreen({name:'maps'})}}>Locate property on map</button></div>
             <RoofMeasurement key={screen.record.job.id} jobId={screen.record.job.id} onDirty={setMeasurementDirty} />
             <JobEditor key={screen.record.job.id + ':' + (screen.record.job.revision ?? 0)} record={screen.record} rows={rows} onSaved={record => jobSaved(record, false)} />
           </>
