@@ -1,0 +1,53 @@
+\set ON_ERROR_STOP on
+insert into sheet_set_private.operator (owner_id) values ('00000000-0000-4000-8000-000000000001');
+create function pg_temp.assert_true(value boolean, description text) returns void language plpgsql as $$
+begin if value is distinct from true then raise exception 'FAIL: %',description; end if; end $$;
+select pg_temp.assert_true(not has_function_privilege('anon','public.apply_job_mutation(jsonb)','EXECUTE'),'anonymous RPC denied');
+select pg_temp.assert_true(not has_function_privilege('service_role','public.apply_job_mutation(jsonb)','EXECUTE'),'service role RPC not exposed');
+select pg_temp.assert_true(not has_table_privilege('authenticated','public.jobs','INSERT'),'direct job writes denied');
+select pg_temp.assert_true(not has_table_privilege('authenticated','sheet_set_private.mutation_receipts','SELECT'),'receipts private');
+select pg_temp.assert_true(not has_table_privilege('anon','public.jobs','SELECT'),'anonymous reads denied');
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+do $$
+declare
+  create_payload jsonb := '{"id":"10000000-0000-4000-8000-000000000001","type":"job.create","version":1,"customer":{"id":"20000000-0000-4000-8000-000000000001","name":"Example"},"property":{"id":"30000000-0000-4000-8000-000000000001","address":"Example Street"},"job":{"id":"40000000-0000-4000-8000-000000000001","customerId":"20000000-0000-4000-8000-000000000001","propertyId":"30000000-0000-4000-8000-000000000001","status":"draft","notes":"","createdAt":"2026-12-17T00:00:00Z"}}';
+  update_payload jsonb;
+  answer jsonb;
+begin
+  answer := public.apply_job_mutation(create_payload);
+  perform pg_temp.assert_true(answer->>'status'='applied' and (answer->>'revision')::int=0,'create acknowledged');
+  perform pg_temp.assert_true(public.apply_job_mutation(create_payload)=answer,'exact retry returns original receipt');
+  perform pg_temp.assert_true((select count(*)=1 from public.jobs),'retry creates only one job');
+  begin
+    perform public.apply_job_mutation(jsonb_set(create_payload,'{job,notes}','"changed"'));
+    raise exception 'FAIL: reused ID accepted';
+  exception when sqlstate '22023' then null; end;
+  update_payload := jsonb_set(jsonb_set(jsonb_set(jsonb_set(jsonb_set(create_payload,'{type}','"job.update"'),'{id}','"10000000-0000-4000-8000-000000000002"'),'{expectedRevision}','0'),'{job,revision}','1'),'{job,status}','"active"');
+  answer := public.apply_job_mutation(update_payload);
+  perform pg_temp.assert_true(answer->>'status'='applied' and (answer->>'revision')::int=1,'update acknowledged');
+  perform pg_temp.assert_true(public.apply_job_mutation(update_payload)=answer,'update retry stable');
+  perform pg_temp.assert_true((select revision=1 and status='active' and jsonb_array_length(activity)=1 from public.jobs),'update and activity atomic');
+  answer := public.apply_job_mutation(jsonb_set(update_payload,'{id}','"10000000-0000-4000-8000-000000000003"'));
+  perform pg_temp.assert_true(answer->>'status'='conflict' and (answer->>'revision')::int=1,'stale revision conflict');
+  perform pg_temp.assert_true((select revision=1 from public.jobs),'conflict leaves record intact');
+  begin
+    perform public.apply_job_mutation(jsonb_set(jsonb_set(create_payload,'{id}','"10000000-0000-4000-8000-000000000004"'),'{job,customerId}','"20000000-0000-4000-8000-000000000009"'));
+    raise exception 'FAIL: inconsistent link accepted';
+  exception when sqlstate '22023' then null; end;
+end $$;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+select pg_temp.assert_true((select count(*)=0 from public.jobs),'other account sees no jobs');
+select pg_temp.assert_true((select count(*)=0 from public.customers),'other account sees no customers');
+select pg_temp.assert_true((select count(*)=0 from public.properties),'other account sees no properties');
+do $$ begin
+  begin perform public.apply_job_mutation('{}'); raise exception 'FAIL: non-operator mutation accepted';
+  exception when insufficient_privilege then null; end;
+end $$;
+select set_config('request.jwt.claim.sub','',false);
+do $$ begin
+  begin perform public.apply_job_mutation('{}'); raise exception 'FAIL: unauthenticated mutation accepted';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+select 'Database ownership and mutation checks passed' as result;
