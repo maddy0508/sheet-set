@@ -1,3 +1,5 @@
+import {verifyInvoiceBackground,invoiceTemplateSha256} from '../../../packages/jobs/commercial-document.ts'
+import type {InvoiceTemplate} from '../../../packages/jobs/commercial-document.ts'
 import {applyCommercial,emptyCommercial} from '../../../packages/jobs/commercial.ts'
 import type {CommercialState,CommercialCommand} from '../../../packages/jobs/commercial.ts'
 import {buildEstimate,validateProfile} from '../../../packages/jobs/estimate.ts'
@@ -426,4 +428,15 @@ export async function updateCommercial(jobId:string,expectedRevision:number,comm
   if(!result)throw Error('Commercial record was not saved.')
   return result
  }finally{db.close()}
+}
+
+export async function readInvoiceTemplate():Promise<InvoiceTemplate|null>{
+ const db=await openDatabase()
+ try{const tx=db.transaction('settings','readonly'),req=tx.objectStore('settings').get('invoice-template');await committed(tx);return req.result??null}finally{db.close()}
+}
+export async function saveInvoiceTemplate(file:Blob):Promise<InvoiceTemplate>{
+ const blob=await verifyInvoiceBackground(file)
+ const record:InvoiceTemplate={id:'invoice-template',sha256:invoiceTemplateSha256,blob,importedAt:new Date().toISOString()}
+ const db=await openDatabase()
+ try{const tx=db.transaction('settings','readwrite',{durability:'strict'}),completion=committed(tx);tx.objectStore('settings').put(record);await completion;return record}finally{db.close()}
 }

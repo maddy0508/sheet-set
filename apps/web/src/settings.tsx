@@ -1,3 +1,4 @@
+import {InvoiceTemplateSettings} from './invoice-template-settings'
 import { MaterialProfiles } from './material-profiles'
 import { useEffect, useRef, useState } from 'react'
 import { readBusinessSettings, saveBusinessSettings, businessFields } from './job-store'
@@ -60,5 +61,5 @@ export function Settings({ onDirty }: { onDirty: (dirty: boolean) => void }) {
         <div className="actions"><button type="button" disabled={!dirty} onClick={() => {setDetails(saved.details);setMessage('');setError('')}}>Discard changes</button><button className="primary" type="submit" disabled={!dirty}>{busy ? 'Saving…' : 'Save settings'}</button></div>
       </fieldset>
     </form>
-  </section><MaterialProfiles onDirty={setProfileDirty}/></>
+  </section><MaterialProfiles onDirty={setProfileDirty}/><InvoiceTemplateSettings/></>
 }
