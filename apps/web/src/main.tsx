@@ -14,7 +14,7 @@ const emptyInput: JobInput = { customerName: '', address: '', notes: '' }
 const statuses: JobStatus[] = ['draft', 'active', 'completed', 'archived']
 const statusLabel = (status: JobStatus) => status[0]!.toUpperCase() + status.slice(1)
 
-type Screen = { name: 'dashboard' } | { name: 'jobs' } | { name: 'settings' } | { name: 'new' } | { name: 'detail'; record: JobRecord }
+type Screen = { name: 'dashboard' | 'jobs' | 'settings' | 'new' } | { name: 'detail'; record: JobRecord }
 type Records = { state: 'loading' | 'error' } | { state: 'ready'; rows: JobRecord[] }
 
 function App() {
