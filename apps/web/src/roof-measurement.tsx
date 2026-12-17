@@ -12,6 +12,7 @@ import {buildRoof3d,parseFall,parseAnchor} from '../../../packages/jobs/roof-3d.
 import type {Roof3d} from '../../../packages/jobs/roof-3d.ts'
 import {Roof3dPreview} from './roof-3d-preview'
 import {ImageTrace} from './image-trace'
+import type {HostedOutline} from '../../../packages/jobs/hosted-outline.ts'
 import type {AiOutlineReference} from '../../../packages/jobs/ai-outline.ts'
 const fmt=(value:number)=> (value/1000000).toFixed(2)+' m²'
 type Input={vertices:string;pitch:string;fall:string;anchor:string}
@@ -27,7 +28,7 @@ function Drawing({planes,totals,selected}:{planes:RoofPlane[];totals:RoofTotals;
   {totals.edges.filter(e=>e.planes.length===2).map((e,i)=><line key={i} x1={x(e.a.x)} y1={y(e.a.y)} x2={x(e.b.x)} y2={y(e.b.y)} stroke="#fff" strokeDasharray="4 3" strokeWidth="1.5"/>)}
  </svg>
 }
-export function RoofMeasurement({jobId,onDirty}:{jobId:string;onDirty:(dirty:boolean)=>void}){
+export function RoofMeasurement({jobId,onDirty,runRoofAi}:{jobId:string;onDirty:(dirty:boolean)=>void;runRoofAi?:HostedOutline}){
  const [history,setHistory]=useState<RoofMeasurementRevision[]|null>(null)
  const [inputs,setInputs]=useState<Input[]>([blank()])
  const [selected,setSelected]=useState(0)
@@ -65,7 +66,7 @@ export function RoofMeasurement({jobId,onDirty}:{jobId:string;onDirty:(dirty:boo
   <p>Enter each plane's horizontal plan vertices in boundary order, using one common local X, Y reference for the entire roof. Split shared edges at matching vertices. Do not repeat the closing vertex. Enter known pitch separately for each plane.</p>
   {loadError?<><p role="alert">Measurement history could not be loaded.</p><button onClick={()=>{setLoadError(false);retry(n=>n+1)}}>Retry measurements</button></>:history===null?<p role="status">Loading measurement history…</p>:<>
    <ImportRoofProposal disabled={busy} onUse={(raw,proposal)=>{if(inputs.some(p=>p.vertices.trim())&&!window.confirm('Replace this roof draft with the imported source frame? Saved revisions remain unchanged.'))return;setInputs(proposal.planes.map(p=>({vertices:p.vertices.map(v=>v.x+','+v.y).join('\n'),pitch:String(p.pitchCentidegrees!/100),fall:String(p.fallAzimuthCentidegrees!/100),anchor:String(p.anchorHeightMm)})));setSelected(0);setImageEvidenceId(undefined);setProposalJson(raw);setAiOutline(undefined);setMessage('')}}/>
-   <ImageTrace jobId={jobId} activeEvidenceId={imageEvidenceId} disabled={busy} onUse={(id,vertices,ai)=>{const text=vertices.map(p=>p.x+','+p.y).join('\n');if(id!==imageEvidenceId){if(inputs.some(p=>p.vertices.trim())&&!window.confirm('Replace the current roof draft with this image-frame plane? Saved revisions remain unchanged.'))return;setInputs([{...blank(),vertices:text}]);setSelected(0);setImageEvidenceId(id);setProposalJson(undefined)}else change({vertices:text});setAiOutline(ai);setMessage('')}}/>
+   <ImageTrace runRoofAi={runRoofAi} jobId={jobId} activeEvidenceId={imageEvidenceId} disabled={busy} onUse={(id,vertices,ai)=>{const text=vertices.map(p=>p.x+','+p.y).join('\n');if(id!==imageEvidenceId){if(inputs.some(p=>p.vertices.trim())&&!window.confirm('Replace the current roof draft with this image-frame plane? Saved revisions remain unchanged.'))return;setInputs([{...blank(),vertices:text}]);setSelected(0);setImageEvidenceId(id);setProposalJson(undefined)}else change({vertices:text});setAiOutline(ai);setMessage('')}}/>
    {(imageEvidenceId||proposalJson)&&<button type="button" disabled={busy} onClick={()=>{if(window.confirm('Start a new manual local frame? Saved revisions remain unchanged.')){setImageEvidenceId(undefined);setProposalJson(undefined);setAiOutline(undefined);setInputs([blank()]);setSelected(0);setMessage('')}}}>Start new manual roof frame</button>}
    <fieldset disabled={busy}>
     <div className="actions plane-tabs">{inputs.map((_,i)=><button type="button" key={i} aria-pressed={selected===i} onClick={()=>setSelected(i)}>Plane {i+1}</button>)}<button type="button" disabled={inputs.length>=20} onClick={()=>{setSelected(inputs.length);setInputs([...inputs,blank()]);setMessage('')}}>Add roof plane</button>{inputs.length>1&&<button type="button" onClick={()=>{if(window.confirm('Remove this plane from the draft?')){setInputs(inputs.filter((_,i)=>i!==selected));setSelected(0);setMessage('')}}}>Remove selected plane</button>}</div>

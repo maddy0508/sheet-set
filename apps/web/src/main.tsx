@@ -208,7 +208,7 @@ function App({connected}:{connected?:ConnectedControls}) {
               </dl>
             </div>
             <div className="panel detail"><button onClick={()=>{if(measurementDirty&&!window.confirm('Discard unsaved measurement changes?'))return;setMapJobId(screen.record.job.id);setScreen({name:'maps'})}}>Locate property on map</button></div>
-            <RoofMeasurement key={screen.record.job.id} jobId={screen.record.job.id} onDirty={setMeasurementDirty} />
+            <RoofMeasurement key={screen.record.job.id} jobId={screen.record.job.id} onDirty={setMeasurementDirty} runRoofAi={connected?.runRoofAi} />
             <JobEditor key={screen.record.job.id + ':' + (screen.record.job.revision ?? 0)} record={screen.record} rows={rows} onSaved={record => jobSaved(record, false)} />
           </>
         )}

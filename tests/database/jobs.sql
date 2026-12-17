@@ -54,3 +54,15 @@ do $$ begin
 end $$;
 reset role;
 select 'Database ownership and mutation checks passed' as result;
+
+-- Inference reservation uses the same verified operator; denied accounts cannot burn quota.
+select pg_temp.assert_true(not has_function_privilege('anon','public.reserve_roof_inference()','EXECUTE'),'anonymous inference denied');
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+do $$ begin begin perform public.reserve_roof_inference(); raise exception 'FAIL: other account reserved AI'; exception when insufficient_privilege then null; end; end $$;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+select pg_temp.assert_true(public.reserve_roof_inference(),'first reservation');
+select pg_temp.assert_true(public.reserve_roof_inference(),'second reservation');
+select pg_temp.assert_true(public.reserve_roof_inference(),'third reservation');
+select pg_temp.assert_true(not public.reserve_roof_inference(),'daily pilot cap');
+reset role;
