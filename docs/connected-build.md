@@ -9,3 +9,5 @@ Project: `sheet-set` (sxilbcwzcfjodulqcury), eu-west-1. Both Jobs migrations wer
 - Outbound sync only. No server pull, reconciliation, settings sync, cross-device data retrieval, or conflict resolution UI. Do not treat a completed replay as full synchronisation. No real business data until deployment/security testing is complete.
 - The hosted migration ledger uses server application timestamps; keep GitHub migration contents authoritative and reconcile the timestamps before using automated Supabase CLI pushes.
 - References: https://github.com/supabase/auth/blob/master/openapi.yaml ; https://supabase.com/docs/guides/getting-started/api-keys ; https://supabase.com/docs/guides/auth/sessions
+
+CI additionally builds hosted mode, runs a fixture-based connected browser flow and probes public endpoint availability without transmitting real credentials or customer records. A passing fixture is not real operator sign-in verification.

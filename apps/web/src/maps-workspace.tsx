@@ -43,7 +43,7 @@ function MapViewport({online,location,picking,onPick}:{online:boolean;location:L
    {online&&status.includes('unavailable')&&<button onClick={()=>retry(n=>n+1)}>Retry map</button>}
  </section>
 }
-export function MapsWorkspace({rows,initialJobId,online,onOpenJob,onNewJob}:{rows:JobRecord[];initialJobId:string|null;online:boolean;onOpenJob:(record:JobRecord)=>void;onNewJob:()=>void}){
+export function MapsWorkspace({rows,initialJobId,online,onDirty,onOpenJob,onNewJob}:{rows:JobRecord[];initialJobId:string|null;online:boolean;onDirty:(dirty:boolean)=>void;onOpenJob:(record:JobRecord)=>void;onNewJob:()=>void}){
  const [selected,setSelected]=useState(initialJobId??rows.find(r=>r.job.status!=='archived')?.job.id??'')
  const job=rows.find(r=>r.job.id===selected)
  const [candidate,setCandidate]=useState<Locator|null>(null)
@@ -69,6 +69,7 @@ export function MapsWorkspace({rows,initialJobId,online,onOpenJob,onNewJob}:{row
  function pick(longitude:number,latitude:number){try{choose(manualLocator(job?.property.address??query,longitude,latitude))}catch(cause){setError(cause instanceof Error?cause.message:'Invalid location.')}}
  async function search(){
   if(!online||busy||!job)return
+  if(changed&&!window.confirm('Discard unconfirmed property location and search again?'))return
   const gen=generation.current
   setBusy(true);setError('');setMessage('');setResults(null);setTruncated(false);setCandidate(null)
   try{const found=await searchVicmap(query);if(generation.current===gen){setResults(found.candidates);setTruncated(found.truncated)}}catch(cause){if(generation.current===gen)setError(cause instanceof Error?cause.message:'Address search unavailable.')}finally{if(generation.current===gen)setBusy(false)}
@@ -80,10 +81,12 @@ export function MapsWorkspace({rows,initialJobId,online,onOpenJob,onNewJob}:{row
   try{const next=await savePropertyLocation(job.job.id,job.property.address,latest?.revision??0,candidate);if(generation.current===gen){setHistory([next,...history]);setCandidate(next);setMessage('Location revision '+next.revision+' saved on this device')}}catch(cause){if(generation.current===gen)setError(cause instanceof Error?cause.message:'Location could not be saved.')}finally{if(generation.current===gen)setBusy(false)}
  }
  const changed=!!candidate&&(!latest||latest.jobAddress!==job?.property.address||candidate.longitude!==latest.longitude||candidate.latitude!==latest.latitude||candidate.addressId!==latest.addressId||candidate.source!==latest.source||candidate.address!==latest.address)
+ useEffect(()=>{onDirty(changed);return()=>onDirty(false)},[changed,onDirty])
+ useEffect(()=>{if(!changed)return;const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=''};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[changed])
  return <div className="maps-layout"><MapViewport online={online} location={candidate} picking={picking} onPick={pick}/>
   <section className="panel detail map-controls"><h2>Property locator</h2><p>Choose a job, search an address, and confirm the matching property point. Address coordinates do not identify the roof centroid or measure the roof.</p>
   {rows.length===0?<><p>No jobs available.</p><button className="primary" onClick={onNewJob}>Create job</button></>:<>
-   <label htmlFor="map-job">Map job</label><select id="map-job" value={selected} disabled={busy} onChange={e=>setSelected(e.target.value)}><option value="">Choose job</option>{rows.map(row=><option key={row.job.id} value={row.job.id}>{row.property.address} · {row.customer.name}</option>)}</select>
+   <label htmlFor="map-job">Map job</label><select id="map-job" value={selected} disabled={busy} onChange={e=>{if(changed&&!window.confirm('Discard unconfirmed property location?'))return;setSelected(e.target.value)}}><option value="">Choose job</option>{rows.map(row=><option key={row.job.id} value={row.job.id}>{row.property.address} · {row.customer.name}</option>)}</select>
    {job&&<><p className="storage-status">Job address: {job.property.address}</p>
     {latest&&latest.jobAddress!==job.property.address&&<p role="alert">Job address changed. Confirm a new location before using it.</p>}
     <form onSubmit={event=>{event.preventDefault();void search()}}><label htmlFor="vicmap-search">Search property address</label><input id="vicmap-search" value={query} onChange={e=>{setQuery(e.target.value);setResults(null)}} disabled={busy}/><p className="caption">Search sends this address to Vicmap. No customer name is sent.</p><button type="submit" disabled={!online||busy}>Search Vicmap</button></form>

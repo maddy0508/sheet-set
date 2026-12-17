@@ -1,0 +1,65 @@
+import {expect,test} from '@playwright/test'
+const origin='https://sxilbcwzcfjodulqcury.supabase.co'
+const owner='00000000-0000-4000-8000-000000000001'
+const other='00000000-0000-4000-8000-000000000002'
+test('connected build gates records, binds the verified owner and transfers only explicitly queued jobs',async({page},testInfo)=>{
+ const mutations:any[]=[]
+ let account=owner
+ const headers={'access-control-allow-origin':'*','access-control-allow-headers':'apikey,authorization,content-type','access-control-allow-methods':'POST,OPTIONS'}
+ await page.route(origin+'/**',async route=>{
+  const request=route.request(),url=new URL(request.url())
+  if(request.method()==='OPTIONS'){await route.fulfill({status:204,headers});return}
+  if(url.pathname==='/auth/v1/token'){await route.fulfill({headers,json:{access_token:'fixture-access',expires_in:3600}});return}
+  if(url.pathname==='/rest/v1/rpc/current_sheet_set_operator'){await route.fulfill({headers,json:account});return}
+  if(url.pathname==='/rest/v1/rpc/apply_job_mutation'){mutations.push(request.postDataJSON().p_mutation);await route.fulfill({headers,json:{status:'applied',revision:0}});return}
+  if(url.pathname==='/auth/v1/logout'){await route.fulfill({status:204,headers});return}
+  await route.fulfill({status:404,headers})
+ })
+ // Never let test credentials reach any external endpoint.
+ await page.route('https://**/*',route=>{if(route.request().url().startsWith(origin+'/'))return route.fallback();return route.abort()})
+ const login=async()=>{
+  await page.getByLabel('Email',{exact:true}).fill('fixture@example.test')
+  await page.getByLabel('Password',{exact:true}).fill('fixture-password')
+  await page.getByRole('button',{name:'Sign in',exact:true}).click()
+ }
+ await page.goto('/')
+ await expect(page.getByRole('heading',{name:'Operator sign-in'})).toBeVisible()
+ await expect(page.getByRole('navigation')).toHaveCount(0)
+ await page.screenshot({path:testInfo.outputPath('operator-sign-in.png'),fullPage:true})
+ await login()
+ await expect(page.getByRole('heading',{name:'Link this device'})).toBeVisible()
+ expect(mutations).toHaveLength(0)
+ await page.getByRole('button',{name:'Link device'}).click()
+ await expect(page.getByRole('heading',{name:'Dashboard',exact:true})).toBeVisible()
+ await page.getByRole('button',{name:'New job',exact:true}).click()
+ await page.getByLabel('Customer name',{exact:true}).fill('Connected fixture')
+ await page.getByLabel('Property address',{exact:true}).fill('15 Fixture Road')
+ await page.getByRole('button',{name:'Save job',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'15 Fixture Road'})).toBeVisible()
+ expect(mutations).toHaveLength(0)
+ await page.getByRole('button',{name:'Sync jobs',exact:true}).click()
+ await expect(page.getByText(/Replay finished/)).toBeVisible()
+ expect(mutations).toHaveLength(1)
+ expect(mutations[0].type).toBe('job.create')
+ expect(mutations[0].customer.name).toBe('Connected fixture')
+ await expect(page.getByText('Local job mutations acknowledged; incoming sync not available',{exact:true})).toBeVisible()
+ await page.getByRole('button',{name:'Sync jobs',exact:true}).click()
+ await expect(page.getByText(/Replay finished/)).toBeVisible()
+ expect(mutations).toHaveLength(1)
+ page.once('dialog',dialog=>dialog.accept())
+ await page.getByRole('button',{name:'Sign out',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'Operator sign-in'})).toBeVisible()
+ await expect(page.getByText('Signed out.',{exact:true})).toBeVisible()
+ await page.reload()
+ await expect(page.getByRole('heading',{name:'Operator sign-in'})).toBeVisible()
+ account=other
+ await login()
+ await expect(page.getByText(/Sign-in not completed/)).toBeVisible()
+ await expect(page.getByRole('navigation')).toHaveCount(0)
+ account=owner
+ await login()
+ await expect(page.getByRole('heading',{name:'Dashboard',exact:true})).toBeVisible()
+ await expect(page.getByText(/0 pending changes/)).toBeVisible()
+ await expect(page.getByRole('button',{name:/15 Fixture Road/})).toBeVisible()
+ expect(mutations).toHaveLength(1)
+})

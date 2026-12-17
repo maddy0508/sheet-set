@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { StrictMode, useEffect, useRef, useState } from 'react'
+import { StrictMode, Suspense, lazy, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { prepareJob, searchJobs, prepareJobUpdate, duplicateCandidates } from '../../../packages/jobs/jobs'
@@ -7,11 +7,13 @@ import type { JobErrors, JobInput, JobRecord, JobStatus } from '../../../package
 import { listJobs, saveJob, readDraft, writeDraft, updateJob, readOutbox } from './job-store'
 import { Settings } from './settings'
 import { RoofMeasurement } from './roof-measurement'
-import { MapsWorkspace } from './maps-workspace'
+
 import { AppAccess } from './app-access'
 import type { ConnectedControls } from './app-access'
 import { useConnection } from './offline'
 import './styles.css'
+
+const MapsWorkspace=lazy(()=>import('./maps-workspace').then(module=>({default:module.MapsWorkspace})))
 
 const emptyInput: JobInput = { customerName: '', address: '', notes: '' }
 
@@ -25,6 +27,7 @@ function App({connected}:{connected?:ConnectedControls}) {
   const [settingsDirty, setSettingsDirty] = useState(false)
   const [measurementDirty,setMeasurementDirty]=useState(false)
   const [mapJobId,setMapJobId]=useState<string|null>(null)
+  const [mapDirty,setMapDirty]=useState(false)
   const connection = useConnection()
   const [draft, setDraft] = useState<JobInput | null>(null)
   const [screen, setScreen] = useState<Screen>({ name: 'dashboard' })
@@ -61,6 +64,7 @@ function App({connected}:{connected?:ConnectedControls}) {
 
   function navigate(name: 'dashboard' | 'jobs' | 'maps' | 'settings') {
     if (name === screen.name) return
+    if (screen.name === 'maps' && mapDirty && !window.confirm('Discard unconfirmed property location?')) return
     if (screen.name === 'settings' && settingsDirty && !window.confirm('Discard unsaved settings changes?')) return
     setSettingsDirty(false)
     setScreen({ name })
@@ -101,7 +105,7 @@ function App({connected}:{connected?:ConnectedControls}) {
       </header>
       <main>
         {connected && <section className="panel detail sync-panel" aria-label="Server connection"><p>Verified operator · Outbound job sync only</p><div className="actions"><button disabled={connected.busy || !connection.online} onClick={connected.sync}>Sync jobs</button><button disabled={connected.busy} onClick={connected.signOut}>Sign out</button></div>{connected.message && <p role="status">{connected.message}</p>}</section>}
-        {screen.name === 'maps' && <><h1 className="section-title" ref={heading} tabIndex={-1}>Maps</h1><MapsWorkspace rows={rows} initialJobId={mapJobId} online={connection.online} onOpenJob={record=>setScreen({name:'detail',record})} onNewJob={()=>setScreen({name:'new'})}/></>}
+        {screen.name === 'maps' && <><h1 className="section-title" ref={heading} tabIndex={-1}>Maps</h1><Suspense fallback={<p role="status">Loading Maps…</p>}><MapsWorkspace rows={rows} initialJobId={mapJobId} online={connection.online} onDirty={setMapDirty} onOpenJob={record=>{if(mapDirty&&!window.confirm('Discard unconfirmed property location?'))return;setScreen({name:'detail',record})}} onNewJob={()=>setScreen({name:'new'})}/></Suspense></>}
         {screen.name === 'settings' && <><h1 className="section-title" ref={heading} tabIndex={-1}>Settings</h1><Settings onDirty={setSettingsDirty} /></>}
         {screen.name === 'dashboard' && <>
           <div className="page-heading"><h1 ref={heading} tabIndex={-1}>Dashboard</h1><button className="primary" disabled={records.state !== 'ready'} onClick={() => setScreen({ name: 'new' })}>{draft ? 'Resume draft' : 'New job'}</button></div>
