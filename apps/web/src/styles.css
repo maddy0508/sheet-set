@@ -123,3 +123,9 @@ input[type="checkbox"] { width: 18px; min-height: 18px; margin-inline: 8px; vert
 h1[tabindex="-1"]:focus { outline: none; }
 .empty { text-transform: uppercase; letter-spacing: .05em; }
 @media (max-width: 819px) { .metric { grid-template-rows: 2.8em auto; align-content: start; } }
+
+.connection { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px 12px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+.connection span:first-child { color: #e6eef5; }
+@media (max-width: 819px) { .connection { margin-left: 0; flex: 1 1 100%; } .topbar nav button { min-width: 0; padding-inline: 6px; font-size: 12px; } }
+.settings-panel h2 { margin-top: 0; }
+.settings-panel form { margin-top: 24px; }

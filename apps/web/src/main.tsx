@@ -5,6 +5,8 @@ import { createRoot } from 'react-dom/client'
 import { prepareJob, searchJobs, prepareJobUpdate, duplicateCandidates } from '../../../packages/jobs/jobs'
 import type { JobErrors, JobInput, JobRecord, JobStatus } from '../../../packages/jobs/jobs'
 import { listJobs, saveJob, readDraft, writeDraft, updateJob } from './job-store'
+import { Settings } from './settings'
+import { useConnection } from './offline'
 import './styles.css'
 
 const emptyInput: JobInput = { customerName: '', address: '', notes: '' }
@@ -12,10 +14,12 @@ const emptyInput: JobInput = { customerName: '', address: '', notes: '' }
 const statuses: JobStatus[] = ['draft', 'active', 'completed', 'archived']
 const statusLabel = (status: JobStatus) => status[0]!.toUpperCase() + status.slice(1)
 
-type Screen = { name: 'dashboard' } | { name: 'jobs' } | { name: 'new' } | { name: 'detail'; record: JobRecord }
+type Screen = { name: 'dashboard' } | { name: 'jobs' } | { name: 'settings' } | { name: 'new' } | { name: 'detail'; record: JobRecord }
 type Records = { state: 'loading' | 'error' } | { state: 'ready'; rows: JobRecord[] }
 
 function App() {
+  const [settingsDirty, setSettingsDirty] = useState(false)
+  const connection = useConnection()
   const [draft, setDraft] = useState<JobInput | null>(null)
   const [screen, setScreen] = useState<Screen>({ name: 'dashboard' })
   const [records, setRecords] = useState<Records>({ state: 'loading' })
@@ -41,6 +45,13 @@ function App() {
     restoreFocus.current = true
   }, [screen.name])
 
+  function navigate(name: 'dashboard' | 'jobs' | 'settings') {
+    if (name === screen.name) return
+    if (screen.name === 'settings' && settingsDirty && !window.confirm('Discard unsaved settings changes?')) return
+    setSettingsDirty(false)
+    setScreen({ name })
+  }
+
   function returnToJobs() {
     setScreen({ name: 'jobs' })
   }
@@ -64,13 +75,16 @@ function App() {
       <header className="topbar">
         <div className="topbar-inner">
           <img className="brand-logo" src={`${import.meta.env.BASE_URL}assets/sheet-set-logo.webp`} alt="Sheet Set" width={165} height={80} />
-          {(screen.name === 'dashboard' || screen.name === 'jobs') && <nav aria-label="Main navigation">
-            <button type="button" aria-current={screen.name === 'dashboard' ? 'page' : undefined} onClick={() => setScreen({ name: 'dashboard' })}>Dashboard</button>
-            <button type="button" aria-current={screen.name === 'jobs' ? 'page' : undefined} onClick={() => setScreen({ name: 'jobs' })}>Jobs</button>
+          {(screen.name === 'dashboard' || screen.name === 'jobs' || screen.name === 'settings') && <nav aria-label="Main navigation">
+            <button type="button" aria-current={screen.name === 'dashboard' ? 'page' : undefined} onClick={() => navigate('dashboard')}>Dashboard</button>
+            <button type="button" aria-current={screen.name === 'jobs' ? 'page' : undefined} onClick={() => navigate('jobs')}>Jobs</button>
+            <button type="button" aria-current={screen.name === 'settings' ? 'page' : undefined} onClick={() => navigate('settings')}>Settings</button>
           </nav>}
+          <div className="connection" role="status"><span>{connection.online ? 'Online' : 'Offline'}</span><span>{connection.shell}</span></div>
         </div>
       </header>
       <main>
+        {screen.name === 'settings' && <><h1 className="section-title" ref={heading} tabIndex={-1}>Settings</h1><Settings onDirty={setSettingsDirty} /></>}
         {screen.name === 'dashboard' && <>
           <div className="page-heading"><h1 ref={heading} tabIndex={-1}>Dashboard</h1><button className="primary" disabled={records.state !== 'ready'} onClick={() => setScreen({ name: 'new' })}>{draft ? 'Resume draft' : 'New job'}</button></div>
           <form className="panel search" onSubmit={event => {event.preventDefault(); setStatusFilter('all'); setShowArchived(false); setScreen({name:'jobs'})}}><label htmlFor="dashboard-search">Find a job</label><input id="dashboard-search" type="search" value={query} placeholder="Name or address" onChange={e => setQuery(e.target.value)} /><button type="submit" disabled={records.state !== 'ready'}>Search jobs</button>{query.trim() && records.state === 'ready' && <ul className="job-list">{searchJobs(rows.filter(row => row.job.status !== 'archived'), query).slice(0,5).map(record => <li key={record.job.id}><button type="button" className="job-row" onClick={() => setScreen({name:'detail',record})}>{record.property.address}<span className="customer">{record.customer.name}</span></button></li>)}</ul>}</form>

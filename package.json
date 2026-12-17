@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "vite apps/web",
     "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck && vite build apps/web",
+    "build": "npm run typecheck && vite build apps/web && node scripts/generate-offline-shell.mjs",
     "preview": "vite preview apps/web",
     "test": "node --test packages/jobs/*.test.ts",
     "test:browser": "playwright test"

@@ -1,7 +1,7 @@
 import type { CreateJobMutation, Customer, Job, JobRecord, Property, JobInput, UpdateJobMutation } from '../../../packages/jobs/jobs'
 
 const databaseName = 'sheet-set'
-const databaseVersion = 2
+const databaseVersion = 3
 const jobStores = ['customers', 'properties', 'jobs']
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -10,7 +10,7 @@ function openDatabase(): Promise<IDBDatabase> {
     let blocked = false
 
     request.onupgradeneeded = () => {
-      for (const store of [...jobStores, 'outbox', 'drafts']) {
+      for (const store of [...jobStores, 'outbox', 'drafts', 'settings']) {
         if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store, { keyPath: 'id' })
       }
     }
@@ -132,4 +132,42 @@ export async function updateJob(mutation: UpdateJobMutation): Promise<void> {
   } finally {
     database.close()
   }
+}
+
+export const businessFields = ['businessName', 'abn', 'address', 'email', 'phone', 'paymentDetails', 'invoiceTerms'] as const
+export type BusinessDetails = Record<typeof businessFields[number], string>
+export interface BusinessSettings { id: 'business'; revision: number; details: BusinessDetails }
+export function blankBusinessSettings(): BusinessSettings {
+  return { id: 'business', revision: 0, details: { businessName: '', abn: '', address: '', email: '', phone: '', paymentDetails: '', invoiceTerms: '' } }
+}
+export async function readBusinessSettings(): Promise<BusinessSettings> {
+  const db = await openDatabase()
+  try {
+    const tx = db.transaction('settings', 'readonly')
+    const request = tx.objectStore('settings').get('business')
+    await committed(tx)
+    return request.result ?? blankBusinessSettings()
+  } finally { db.close() }
+}
+export async function saveBusinessSettings(previous: BusinessSettings, details: BusinessDetails): Promise<BusinessSettings> {
+  const db = await openDatabase()
+  try {
+    const tx = db.transaction('settings', 'readwrite', { durability: 'strict' })
+    const completion = committed(tx)
+    const store = tx.objectStore('settings')
+    const request = store.get('business')
+    let conflict = false
+    const next: BusinessSettings = { id: 'business', revision: previous.revision + 1, details: { ...details } }
+    request.onsuccess = () => {
+      if ((request.result?.revision ?? 0) !== previous.revision) {
+        conflict = true
+        tx.abort()
+      } else store.put(next)
+    }
+    try { await completion } catch (error) {
+      if (conflict) throw new Error('Settings changed in another tab. Copy your edits before reopening Settings.')
+      throw error
+    }
+    return next
+  } finally { db.close() }
 }
