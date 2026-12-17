@@ -5,6 +5,7 @@ test('restores unfinished job input after reloading the application', async ({ p
   await page.getByRole('button', { name: 'New job' }).click()
   await page.getByLabel('Customer name').fill('Alex Example')
   await page.getByLabel('Notes').fill('Check ridge capping')
+  await expect(page.getByRole('status').filter({ hasText: 'Draft saved on this device' })).toBeVisible()
   await page.reload()
   await page.getByRole('button', { name: /^(New job|Resume draft)$/ }).click()
   await expect(page.getByLabel('Customer name')).toHaveValue('Alex Example')
