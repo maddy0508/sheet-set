@@ -148,3 +148,7 @@ h1[tabindex="-1"]:focus { outline: none; }
 .locator-selection { padding: 12px; margin-top: 12px; overflow-wrap: anywhere; }
 .maplibregl-ctrl-attrib { color: #162027; }
 @media(max-width: 1100px) { .maps-layout { grid-template-columns: minmax(0,1fr); } .map-canvas { min-height: 320px; height: 45vh; } }
+
+.plane-tabs { flex-wrap: wrap; justify-content: flex-start; margin-bottom: 16px; }
+.plane-tabs button[aria-pressed=true] { border-color: var(--focus); background: var(--primary); }
+.draft-takeoff { margin-top: 24px; border-top: 1px solid var(--border); padding-top: 12px; }

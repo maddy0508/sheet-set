@@ -1,6 +1,7 @@
 export type PointMm = {x:number;y:number}
 export type PlaneMeasurement = {planAreaMm2:number;surfaceAreaMm2:number|null;perimeterMm:number;edgeLengthsMm:number[]}
-export type RoofMeasurementRevision = {id:string;jobId:string;revision:number;createdAt:string;source:'manual-field';frame:'local-mm';status:'draft';vertices:PointMm[];pitchCentidegrees:number|null;measurement:PlaneMeasurement}
+import type {RoofPlane,RoofTotals} from './roof-model.ts'
+export type RoofMeasurementRevision = {id:string;jobId:string;revision:number;createdAt:string;source:'manual-field';frame:'local-mm';status:'draft';vertices:PointMm[];pitchCentidegrees:number|null;measurement:PlaneMeasurement;planes?:RoofPlane[];roofTotals?:RoofTotals}
 const MAX_COORD=1000000
 const MAX_VERTICES=100
 

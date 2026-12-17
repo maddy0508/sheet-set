@@ -1,6 +1,7 @@
 import type { Locator, PropertyLocationRevision } from '../../../packages/jobs/vicmap.ts'
-import { measurePlane } from '../../../packages/jobs/roof-geometry.ts'
-import type { PointMm, RoofMeasurementRevision } from '../../../packages/jobs/roof-geometry.ts'
+import {measureRoof} from '../../../packages/jobs/roof-model.ts'
+import type {RoofPlane} from '../../../packages/jobs/roof-model.ts'
+import type { RoofMeasurementRevision } from '../../../packages/jobs/roof-geometry.ts'
 import { sameWorkspace } from '../../../packages/jobs/sync.ts'
 import type { OutboxEntry, RecordedOutcome, Workspace } from '../../../packages/jobs/sync.ts'
 import type { CreateJobMutation, Customer, Job, JobRecord, Property, JobInput, UpdateJobMutation } from '../../../packages/jobs/jobs'
@@ -230,9 +231,10 @@ export async function listRoofMeasurements(jobId:string):Promise<RoofMeasurement
     return (request.result as RoofMeasurementRevision[]).filter(row=>row.jobId===jobId).sort((a,b)=>b.revision-a.revision)
   }finally{db.close()}
 }
-export async function saveRoofMeasurement(jobId:string,expectedRevision:number,vertices:PointMm[],pitchCentidegrees:number|null):Promise<RoofMeasurementRevision>{
-  const measurement=measurePlane(vertices,pitchCentidegrees)
-  const record:RoofMeasurementRevision={id:crypto.randomUUID(),jobId,revision:expectedRevision+1,createdAt:new Date().toISOString(),source:'manual-field',frame:'local-mm',status:'draft',vertices,pitchCentidegrees,measurement}
+export async function saveRoofMeasurement(jobId:string,expectedRevision:number,planes:RoofPlane[]):Promise<RoofMeasurementRevision>{
+  const roofTotals=measureRoof(planes)
+  const first=planes[0]!
+  const record:RoofMeasurementRevision={id:crypto.randomUUID(),jobId,revision:expectedRevision+1,createdAt:new Date().toISOString(),source:'manual-field',frame:'local-mm',status:'draft',vertices:first.vertices,pitchCentidegrees:first.pitchCentidegrees,measurement:roofTotals.measurements[0]!,planes,roofTotals}
   const db=await openDatabase()
   try{
     const tx=db.transaction(['jobs','roofMeasurements'],'readwrite',{durability:'strict'})
