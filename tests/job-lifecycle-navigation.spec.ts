@@ -1,0 +1,65 @@
+import { expect, test, type Page } from '@playwright/test'
+
+async function createJob(page: Page, name: string, address: string) {
+  await page.getByRole('button', { name: 'New job', exact: true }).click()
+  await page.getByLabel('Customer name', { exact: true }).fill(name)
+  await page.getByLabel('Property address', { exact: true }).fill(address)
+  await page.getByRole('button', { name: 'Save job', exact: true }).click()
+  await expect(page.getByRole('heading', { name: address, exact: true })).toBeVisible()
+}
+
+test('job edits, status history, archive and restore survive reload', async ({ page }) => {
+  await page.goto('/')
+  await createJob(page, 'Casey Example', '20 Test Street, Bendigo')
+  await page.getByLabel('Edit notes').fill('Inspect ridge capping')
+  await page.getByLabel('Job status').selectOption('active')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('definition').filter({ hasText: 'Inspect ridge capping' })).toBeVisible()
+  await expect(page.getByText(/Status: draft → active/)).toBeVisible()
+
+  await page.reload()
+  await expect(page.getByRole('button', { name: /Active jobs\s*1/ })).toBeVisible()
+  await page.getByRole('button', { name: /Active jobs\s*1/ }).click()
+  await expect(page.getByLabel('Status', { exact: true })).toHaveValue('active')
+  await page.getByRole('button', { name: /20 Test Street, Bendigo/ }).click()
+  await expect(page.getByLabel('Edit notes')).toHaveValue('Inspect ridge capping')
+  await page.getByLabel('Job status').selectOption('archived')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByText(/Status: active → archived/)).toBeVisible()
+
+  await page.getByRole('button', { name: '← Jobs', exact: true }).click()
+  await page.getByLabel('Status', { exact: true }).selectOption('all')
+  await expect(page.getByText('No matching jobs')).toBeVisible()
+  await page.getByLabel('Include archived jobs').check()
+  await page.getByRole('button', { name: /20 Test Street, Bendigo/ }).click()
+  await expect(page.getByLabel('Job status')).toHaveValue('archived')
+  await page.getByLabel('Job status').selectOption('active')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByText(/Status: archived → active/)).toBeVisible()
+
+  await page.reload()
+  await expect(page.getByRole('button', { name: /Active jobs\s*1/ })).toBeVisible()
+})
+
+test('job search, address sorting and filters work in a narrow viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await createJob(page, 'Zoe Example', '90 Zebra Street, Bendigo')
+  await page.getByRole('button', { name: '← Jobs', exact: true }).click()
+  await createJob(page, 'Alex Example', '10 Apple Street, Bendigo')
+  await page.getByRole('button', { name: '← Jobs', exact: true }).click()
+
+  await page.getByLabel('Sort', { exact: true }).selectOption('address')
+  const jobRows = page.locator('.job-list .job-row')
+  await expect(jobRows).toHaveCount(2)
+  await expect(jobRows.first()).toContainText('10 Apple Street')
+  await page.getByRole('searchbox').fill('Zoe Bendigo')
+  await expect(jobRows).toHaveCount(1)
+  await expect(jobRows.first()).toContainText('90 Zebra Street')
+  await jobRows.first().click()
+  await page.getByRole('button', { name: '← Jobs', exact: true }).click()
+  await expect(page.getByRole('searchbox')).toHaveValue('Zoe Bendigo')
+  await expect(page.getByLabel('Sort', { exact: true })).toHaveValue('address')
+  await page.getByLabel('Status', { exact: true }).selectOption('completed')
+  await expect(page.getByText('No matching jobs')).toBeVisible()
+})
