@@ -1,6 +1,6 @@
-# Connected web build: sheetset
+# Connected web build: sheet-set
 
-Project: `sheetset` (qhwistqrlgxyxyvxyqch), eu-west-1. Both Jobs migrations were applied to this clean hosted project on 17 Dec 2026. The separate project named sheet-set was not modified. The tracked mode file `apps/web/.env.sheetset` intentionally contains only the public API URL and publishable key (safe for browser distribution, not a service-role/secret key).
+Project: `sheet-set` (sxilbcwzcfjodulqcury), eu-west-1. Both Jobs migrations were applied to this clean hosted project on 17 Dec 2026. The previously selected `sheetset` project also contains the migrations but is no longer the application target; it has been left intact. No business records transferred. The build mode name `sheetset` is retained for compatibility and targets `sheet-set`. The tracked mode file `apps/web/.env.sheetset` intentionally contains only the public API URL and publishable key (safe for browser distribution, not a service-role/secret key).
 
 - `npm ci && npm run build:sheetset && npm run preview` opens the connected build. Serve only over HTTPS or localhost.
 - Create the actual operator in Supabase Dashboard > Authentication > Users, then have the database administrator provision that exact UUID into `sheet_set_private.operator`. Disable public signups in Auth settings. No account is automatically created or provisioned.
