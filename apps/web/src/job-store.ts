@@ -1,3 +1,4 @@
+import {parseModelProposal} from '../../../packages/jobs/roof-proposal.ts'
 import {deriveRoofTakeoff} from '../../../packages/jobs/roof-takeoff.ts'
 import type {TakeoffRevision,TakeoffSettings} from '../../../packages/jobs/roof-takeoff.ts'
 import {validateImageCalibration} from '../../../packages/jobs/image-trace.ts'
@@ -236,11 +237,13 @@ export async function listRoofMeasurements(jobId:string):Promise<RoofMeasurement
     return (request.result as RoofMeasurementRevision[]).filter(row=>row.jobId===jobId).sort((a,b)=>b.revision-a.revision)
   }finally{db.close()}
 }
-export async function saveRoofMeasurement(jobId:string,expectedRevision:number,planes:RoofPlane[],imageEvidenceId?:string):Promise<RoofMeasurementRevision>{
+export async function saveRoofMeasurement(jobId:string,expectedRevision:number,planes:RoofPlane[],imageEvidenceId?:string,proposalJson?:string):Promise<RoofMeasurementRevision>{
+  if(imageEvidenceId&&proposalJson)throw Error('Only one source frame per measurement revision.')
+  const proposal=proposalJson?parseModelProposal(proposalJson):undefined
   const roofTotals=measureRoof(planes)
   buildRoof3d(planes,roofTotals)
   const first=planes[0]!
-  const record:RoofMeasurementRevision={id:crypto.randomUUID(),jobId,revision:expectedRevision+1,createdAt:new Date().toISOString(),source:imageEvidenceId?'calibrated-image':'manual-field',imageEvidenceId,frame:'local-mm',status:'draft',vertices:first.vertices,pitchCentidegrees:first.pitchCentidegrees,measurement:roofTotals.measurements[0]!,planes,roofTotals}
+  const record:RoofMeasurementRevision={id:crypto.randomUUID(),jobId,revision:expectedRevision+1,createdAt:new Date().toISOString(),source:proposal?'imported-model':imageEvidenceId?'calibrated-image':'manual-field',imageEvidenceId,proposalJson,proposalSource:proposal?.evidence.sourceName,frame:'local-mm',status:'draft',vertices:first.vertices,pitchCentidegrees:first.pitchCentidegrees,measurement:roofTotals.measurements[0]!,planes,roofTotals}
   const db=await openDatabase()
   try{
     const tx=db.transaction(['jobs','roofMeasurements','imageEvidence'],'readwrite',{durability:'strict'})
