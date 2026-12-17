@@ -1,3 +1,5 @@
+import {parseSharedRecord,recordEqual,recordKey} from '../../../packages/jobs/shared-records.ts'
+import type {SharedRecord} from '../../../packages/jobs/shared-records.ts'
 import {verifyInvoiceBackground,invoiceTemplateSha256} from '../../../packages/jobs/commercial-document.ts'
 import type {InvoiceTemplate} from '../../../packages/jobs/commercial-document.ts'
 import {applyCommercial,emptyCommercial} from '../../../packages/jobs/commercial.ts'
@@ -462,5 +464,35 @@ export async function mergeIncomingJobs(workspace:Workspace,remote:JobRecord[]):
    }catch{tx.abort()}
   }
   await done;return result
+ }finally{db.close()}
+}
+
+export async function readSharedLocal(workspace:Workspace):Promise<{rows:SharedRecord[];bases:SharedRecord[]}>{
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['settings','materialProfiles','syncMeta'],'readonly'),b=tx.objectStore('settings').get('business'),p=tx.objectStore('materialProfiles').getAll(),meta=tx.objectStore('syncMeta'),binding=meta.get('workspace'),bases=meta.get('shared-baselines')
+  await committed(tx)
+  if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
+  const rows=[...(b.result?.revision>0?[{kind:'business',id:'business',value:b.result}]:[]),...(p.result as MaterialProfile[]).map(value=>({kind:'profile',id:value.id,value}))].map(parseSharedRecord)
+  return {rows,bases:(bases.result?.rows??[]).map(parseSharedRecord)}
+ }finally{db.close()}
+}
+export async function applySharedLocal(workspace:Workspace,expected:SharedRecord|null,remote:SharedRecord,pull:boolean):Promise<boolean>{
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['settings','materialProfiles','syncMeta'],'readwrite',{durability:'strict'}),done=committed(tx),meta=tx.objectStore('syncMeta'),binding=meta.get('workspace'),bases=meta.get('shared-baselines'),store=tx.objectStore(remote.kind==='business'?'settings':'materialProfiles'),current=store.get(remote.id)
+  let applied=false
+  current.onsuccess=()=>{
+   try{
+    if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
+    const existing=current.result?.revision>0?parseSharedRecord({kind:remote.kind,id:remote.id,value:current.result}):null
+    // Never overwrite an edit committed while network sync was running.
+    if(!recordEqual(existing,expected))return
+    if(pull)store.put(remote.value)
+    const rows=((bases.result?.rows??[]) as SharedRecord[]).filter(r=>recordKey(r)!==recordKey(remote))
+    meta.put({id:'shared-baselines',rows:[...rows,remote]});applied=true
+   }catch{tx.abort()}
+  }
+  await done;return applied
  }finally{db.close()}
 }

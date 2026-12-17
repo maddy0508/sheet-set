@@ -105,7 +105,7 @@ function HostedAccess({render}:{render:(controls:ConnectedControls)=>ReactNode})
       setSyncVersion(v=>v+1)
       if(result.outcome==='auth'){setSession(null);setMessage('Session rejected. Sign in again.')}
       else if(result.outcome==='retry')setMessage('Sync interrupted. Pending changes retained; retry when connected.')
-      else setMessage('Job sync complete. '+result.received+' server jobs checked; '+result.held+' held for review. Local job details preserved where changes are pending.')
+      else setMessage('Job sync complete. '+result.received+' server jobs checked; '+result.held+' held for review. Settings/catalogue: '+result.sharedSynced+' checked, '+result.sharedHeld+' held for review. Conflicting records retained.')
     }catch{if(operation.current===generation)setMessage('Sync unavailable. Saved changes retained.')}
     finally{running.current=false;setBusy(false)}
   }

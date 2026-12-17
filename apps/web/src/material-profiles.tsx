@@ -3,7 +3,7 @@ import {parseRate} from '../../../packages/jobs/estimate.ts'
 import type {MaterialProfile} from '../../../packages/jobs/estimate.ts'
 import {listMaterialProfiles,saveMaterialProfile} from './job-store'
 const blank=()=>({name:'',cover:'',sheet:'',cap:''})
-export function MaterialProfiles({onDirty}:{onDirty:(dirty:boolean)=>void}){
+export function MaterialProfiles({onDirty,connected=false}:{onDirty:(dirty:boolean)=>void;connected?:boolean}){
  const [profiles,setProfiles]=useState<MaterialProfile[]|null>(null),[selected,setSelected]=useState(''),[input,setInput]=useState(blank),[message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false)
  const running=useRef(false)
  const profile=profiles?.find(p=>p.id===selected)
@@ -25,5 +25,5 @@ export function MaterialProfiles({onDirty}:{onDirty:(dirty:boolean)=>void}){
  <label htmlFor="material-select">Edit material profile</label><select id="material-select" value={selected} disabled={!profiles||busy} onChange={e=>select(e.target.value)}><option value="">New profile</option>{profiles?.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
  <form onSubmit={save}><fieldset disabled={!profiles||busy}>{([['name','Material profile name'],['cover','Effective cover width (mm)'],['sheet','Sheet rate ($/m)'],['cap','Capping rate ($/m)']] as const).map(([key,label])=><div className="field" key={key}><label htmlFor={'material-'+key}>{label}</label><input id={'material-'+key} value={input[key]} inputMode={key==='name'?'text':'decimal'} onChange={e=>{setInput({...input,[key]:e.target.value});setMessage('')}}/></div>)}
  <div className="actions"><button type="button" disabled={!dirty} onClick={()=>{setInput(fields(profile));setMessage('')}}>Discard profile edits</button><button type="submit" className="primary" disabled={!dirty}>Save material profile</button></div></fieldset></form>
- {message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}<p className="muted">Device only. Existing saved estimates retain their original rates.</p></section>
+ {message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}<p className="muted">{connected?'Saved locally · Sync jobs to share profiles.':'Device only.'} Existing saved estimates retain their original rates.</p></section>
 }

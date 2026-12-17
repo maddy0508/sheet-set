@@ -1,3 +1,4 @@
+import {syncShared} from './shared-sync'
 import { replayOutbox } from '../../../packages/jobs/sync.ts'
 import type { BackendConfig } from '../../../packages/jobs/supabase-transport.ts'
 import { connectJobTransport } from '../../../packages/jobs/supabase-transport.ts'
@@ -11,8 +12,9 @@ export async function syncLocalJobs(config:BackendConfig,accessToken:string,adop
     const transport=await connectJobTransport(config,accessToken)
     if(adoptLocalData)await bindWorkspace(transport.workspace,true)
     const outcome=await replayOutbox({workspace:transport.workspace,read:readOutbox,send:transport.send,record:(id,outcome)=>recordOutboxOutcome(transport.workspace,id,outcome)})
-    if(outcome!=='complete')return {outcome,received:0,held:0}
+    if(outcome!=='complete')return {outcome,received:0,held:0,sharedSynced:0,sharedHeld:0}
     const remote=await transport.pull()
-    return {outcome,...await mergeIncomingJobs(transport.workspace,remote)}
+    const jobs=await mergeIncomingJobs(transport.workspace,remote)
+    return {outcome,...jobs,...await syncShared(transport)}
   })
 }

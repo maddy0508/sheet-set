@@ -74,3 +74,20 @@ select pg_temp.assert_true(jsonb_array_length(public.read_job_snapshot())=1 and 
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
 do $$ begin begin perform public.read_job_snapshot(); raise exception 'FAIL: nonoperator snapshot'; exception when insufficient_privilege then null; end; end $$;
 reset role;
+
+select pg_temp.assert_true(not has_function_privilege('anon','public.read_shared_records()','EXECUTE'),'anonymous shared read denied');
+select pg_temp.assert_true(not has_table_privilege('authenticated','sheet_set_private.shared_records','UPDATE'),'direct shared update denied');
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+do $$ declare a jsonb:='{"kind":"profile","id":"10000000-0000-4000-8000-000000000001","value":{"id":"10000000-0000-4000-8000-000000000001","revision":1,"name":"Fixture","coverWidthMm":762,"sheetRateCents":1200,"cappingRateCents":null}}'; b jsonb; begin
+ b:=jsonb_set(jsonb_set(a,'{value,revision}','2'),'{value,sheetRateCents}','1300');
+ perform pg_temp.assert_true(public.put_shared_record(a,null)->>'status'='applied','first shared write');
+ perform pg_temp.assert_true(public.put_shared_record(a,null)->>'status'='applied','shared retry idempotent');
+ perform pg_temp.assert_true(public.put_shared_record(b,null)->>'status'='conflict','no blind overwrite');
+ perform pg_temp.assert_true(public.put_shared_record(b,a)->>'status'='applied','CAS update');
+ perform pg_temp.assert_true(public.put_shared_record(a,b)->>'status'='conflict','no revision rollback');
+ perform pg_temp.assert_true(public.read_shared_records()->0=b,'snapshot latest exact record');
+end $$;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+do $$ begin begin perform public.read_shared_records(); raise exception 'FAIL: nonoperator shared read'; exception when insufficient_privilege then null; end; end $$;
+reset role;

@@ -7,7 +7,7 @@ import type { BusinessSettings, BusinessDetails } from './job-store'
 const labels: Record<keyof BusinessDetails, string> = {
   businessName: 'Business name', abn: 'ABN', address: 'Business address', email: 'Business email', phone: 'Business phone', paymentDetails: 'Payment details', invoiceTerms: 'Invoice terms'
 }
-export function Settings({ onDirty }: { onDirty: (dirty: boolean) => void }) {
+export function Settings({ onDirty,connected=false }: { onDirty: (dirty: boolean) => void;connected?:boolean }) {
   const [saved, setSaved] = useState<BusinessSettings | null>(null)
   const [details, setDetails] = useState<BusinessDetails | null>(null)
   const [loadError, setLoadError] = useState(false)
@@ -46,7 +46,7 @@ export function Settings({ onDirty }: { onDirty: (dirty: boolean) => void }) {
   }
   return <><section className="panel detail settings-panel">
     <h2>Business details</h2>
-    <p className="storage-status">Device only · Server sync not connected</p>
+    <p className="storage-status">{connected?'Saved locally · Sync jobs to share business details':'Device only · Server sync not connected'}</p>
     <p>Enter the business information to use in future quotes and invoices. Blank values are not verified business details.</p>
     <form onSubmit={save}>
       <fieldset disabled={busy}>
@@ -61,5 +61,5 @@ export function Settings({ onDirty }: { onDirty: (dirty: boolean) => void }) {
         <div className="actions"><button type="button" disabled={!dirty} onClick={() => {setDetails(saved.details);setMessage('');setError('')}}>Discard changes</button><button className="primary" type="submit" disabled={!dirty}>{busy ? 'Saving…' : 'Save settings'}</button></div>
       </fieldset>
     </form>
-  </section><MaterialProfiles onDirty={setProfileDirty}/><InvoiceTemplateSettings/></>
+  </section><MaterialProfiles connected={connected} onDirty={setProfileDirty}/><InvoiceTemplateSettings/></>
 }
