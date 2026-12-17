@@ -13,16 +13,16 @@ test('creates a job while offline and can find and reopen it after a reload', as
 
   await expect(page.getByRole('heading', { name: '20 Test Street, Bendigo' })).toBeVisible()
   await expect(page.getByText('Saved on this device')).toBeVisible()
-  await expect(page.getByText('Roof inspection')).toBeVisible()
+  await expect(page.getByRole('definition').filter({ hasText: 'Roof inspection' })).toBeVisible()
 
   await context.setOffline(false)
   await page.reload()
   await page.getByRole('searchbox').fill('Zoe')
-  await expect(page.getByRole('button', { name: /20 Test Street, Bendigo/ })).toBeVisible()
+  await expect(page.locator('form').getByRole('button', { name: /20 Test Street, Bendigo/ })).toBeVisible()
   await page.getByRole('searchbox').fill('bendigo')
-  await page.getByRole('button', { name: /20 Test Street, Bendigo/ }).click()
-  await expect(page.getByText('Zoë Example')).toBeVisible()
-  await expect(page.getByText('Roof inspection')).toBeVisible()
+  await page.locator('form').getByRole('button', { name: /20 Test Street, Bendigo/ }).click()
+  await expect(page.getByRole('definition').filter({ hasText: 'Zoë Example' })).toBeVisible()
+  await expect(page.getByRole('definition').filter({ hasText: 'Roof inspection' })).toBeVisible()
 })
 
 test('keeps entered values after validation and creates no job on cancel', async ({ page }) => {
