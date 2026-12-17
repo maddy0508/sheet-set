@@ -7,6 +7,7 @@ if(url!=='https://sxilbcwzcfjodulqcury.supabase.co'||!key?.startsWith('sb_publis
 const headers={apikey:key,'Content-Type':'application/json'}
 const request=(target,init={})=>fetch(target,{...init,redirect:'error',signal:AbortSignal.timeout(15000)})
 const probes=[
+ ['Supabase anonymous roof inference denied',async()=>{const response=await request(url+'/functions/v1/roof-outline',{method:'POST',headers,body:'{}'});if(![401,403].includes(response.status))throw Error('Unexpected HTTP '+response.status);return 'HTTP '+response.status}],
  ['Supabase Auth health',async()=>{const response=await request(url+'/auth/v1/health',{headers});if(!response.ok)throw Error('HTTP '+response.status);return 'HTTP '+response.status}],
  ['Supabase anonymous operator RPC denied',async()=>{const response=await request(url+'/rest/v1/rpc/current_sheet_set_operator',{method:'POST',headers,body:'{}'});if(![401,403].includes(response.status))throw Error('Unexpected HTTP '+response.status);return 'HTTP '+response.status}],
  ['OpenFreeMap public style',async()=>{const response=await request('https://tiles.openfreemap.org/styles/liberty');if(!response.ok)throw Error('HTTP '+response.status);const style=await response.json();if(style.version!==8||!style.sources||!Array.isArray(style.layers))throw Error('Unexpected style schema');return 'version 8 style, '+style.layers.length+' layers'}],
