@@ -2,6 +2,7 @@ import {useEffect,useState,useRef} from 'react'
 import {buildEstimate,parseRate} from '../../../packages/jobs/estimate.ts'
 import type {MaterialProfile,Estimate,EstimateRevision,ManualCharge,TaxTreatment} from '../../../packages/jobs/estimate.ts'
 import type {TakeoffRevision} from '../../../packages/jobs/roof-takeoff.ts'
+import {CommercialWorkspace} from './commercial-workspace'
 import {listEstimates,saveEstimate} from './job-store'
 const money=(c:number)=>new Intl.NumberFormat('en-AU',{style:'currency',currency:'AUD'}).format(c/100)
 type ManualInput={description:string;quantity:string;rate:string}
@@ -19,7 +20,7 @@ export function DraftEstimate({jobId,takeoff,profiles,blocked}:{jobId:string;tak
   try{const next=await saveEstimate(jobId,takeoff,profile,charges,tax,history[0]?.revision??0);setHistory([next,...history]);setMessage('Estimate revision '+next.revision+' saved')}catch(e){setError(e instanceof Error?e.message:'Could not save estimate.')}finally{running.current=false;setBusy(false)}
  }
  const same=!!draft&&!!saved&&draft.takeoffId===saved.takeoffId&&draft.profile.id===saved.profile.id&&draft.profile.revision===saved.profile.revision&&draft.tax===saved.tax&&JSON.stringify(charges)===JSON.stringify(saved.manualCharges)
- return <details className="draft-takeoff"><summary>Draft estimate</summary><p>Uses saved stock quantities. All rates are entered by the operator. Not a final quote; review exclusions and geometry.</p>
+ return <><details className="draft-takeoff"><summary>Draft estimate</summary><p>Uses saved stock quantities. All rates are entered by the operator. Not a final quote; review exclusions and geometry.</p>
  {saved&&<><p>Saved estimate revision {saved.revision}</p><p>Saved total: {money(saved.totalCents)} · {saved.profile.name} revision {saved.profile.revision}</p>{!same&&<p>Saved snapshot is unchanged; current inputs differ or source is stale.</p>}<details><summary>Estimate history</summary><ul>{history?.map(r=><li key={r.id}>Revision {r.revision} · {money(r.totalCents)} · {r.profile.name} rev {r.profile.revision}</li>)}</ul></details></>}
  {!takeoff?<p>Save a current roof takeoff first.</p>:<fieldset disabled={busy||history===null||blocked}>
  <label htmlFor="estimate-profile">Estimate material profile</label><select id="estimate-profile" value={selected} onChange={e=>setSelected(e.target.value)}><option value="">Choose profile</option>{profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
@@ -29,5 +30,5 @@ export function DraftEstimate({jobId,takeoff,profiles,blocked}:{jobId:string;tak
  {validation&&<p role="alert">{validation}</p>}
  {draft&&<><div className="estimate-lines">{draft.lines.map((l,i)=><div className="panel detail" key={i}><strong>{l.description}</strong><p>{l.unit==='m'?(l.quantityMm!/1000).toFixed(3):l.quantity} {l.unit} × {money(l.unitRateCents)}</p><p>{money(l.amountCents)}</p></div>)}</div><dl><div><dt>Subtotal</dt><dd>{money(draft.subtotalCents)}</dd></div><div><dt>Tax</dt><dd>{money(draft.taxCents)}</dd></div><div><dt>Total</dt><dd>{money(draft.totalCents)}</dd></div></dl><ul>{draft.warnings.map(w=><li key={w}>{w}</li>)}</ul></>}
  <button type="button" className="primary" disabled={!draft||same} onClick={()=>void save()}>Save estimate draft</button></fieldset>}
- {blocked&&<p>Save current measurement and takeoff before saving an estimate.</p>}{message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}</details>
+ {blocked&&<p>Save current measurement and takeoff before saving an estimate.</p>}{message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}</details><CommercialWorkspace jobId={jobId} estimate={saved} blocked={blocked||!same||busy}/></>
 }

@@ -1,3 +1,5 @@
+import {applyCommercial,emptyCommercial} from '../../../packages/jobs/commercial.ts'
+import type {CommercialState,CommercialCommand} from '../../../packages/jobs/commercial.ts'
 import {buildEstimate,validateProfile} from '../../../packages/jobs/estimate.ts'
 import type {MaterialProfile,EstimateRevision,ManualCharge,TaxTreatment} from '../../../packages/jobs/estimate.ts'
 import {parseRoofOutlineRun} from '../../../packages/jobs/ai-outline.ts'
@@ -17,7 +19,7 @@ import type { OutboxEntry, RecordedOutcome, Workspace } from '../../../packages/
 import type { CreateJobMutation, Customer, Job, JobRecord, Property, JobInput, UpdateJobMutation } from '../../../packages/jobs/jobs'
 
 const databaseName = 'sheet-set'
-const databaseVersion = 9
+const databaseVersion = 10
 const jobStores = ['customers', 'properties', 'jobs']
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -26,7 +28,7 @@ function openDatabase(): Promise<IDBDatabase> {
     let blocked = false
 
     request.onupgradeneeded = () => {
-      for (const store of [...jobStores, 'outbox', 'drafts', 'settings', 'syncMeta', 'roofMeasurements', 'propertyLocations', 'imageEvidence', 'takeoffs', 'materialProfiles', 'estimates']) {
+      for (const store of [...jobStores, 'outbox', 'drafts', 'settings', 'syncMeta', 'roofMeasurements', 'propertyLocations', 'imageEvidence', 'takeoffs', 'materialProfiles', 'estimates', 'commercial']) {
         if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store, { keyPath: 'id' })
       }
     }
@@ -390,5 +392,38 @@ export async function saveEstimate(jobId:string,takeoff:TakeoffRevision,profile:
   try{await completion}catch{throw Error(reason)}
   if(!record)throw Error('Estimate was not saved.')
   return record
+ }finally{db.close()}
+}
+
+export async function readCommercial(jobId:string):Promise<CommercialState>{
+ const db=await openDatabase()
+ try{const tx=db.transaction('commercial','readonly'),req=tx.objectStore('commercial').get(jobId);await committed(tx);return req.result??emptyCommercial(jobId)}finally{db.close()}
+}
+export async function updateCommercial(jobId:string,expectedRevision:number,command:CommercialCommand):Promise<CommercialState>{
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction([...jobStores,'settings','roofMeasurements','takeoffs','materialProfiles','estimates','commercial'],'readwrite',{durability:'strict'}),completion=committed(tx)
+  const jobs=tx.objectStore('jobs').getAll(),customers=tx.objectStore('customers').getAll(),properties=tx.objectStore('properties').getAll(),business=tx.objectStore('settings').get('business'),roofs=tx.objectStore('roofMeasurements').getAll(),takeoffs=tx.objectStore('takeoffs').getAll(),profiles=tx.objectStore('materialProfiles').getAll(),estimates=tx.objectStore('estimates').getAll(),commercial=tx.objectStore('commercial'),all=commercial.getAll()
+  let result:CommercialState|undefined,reason='Commercial records changed. Reopen the job.'
+  all.onsuccess=()=>{
+   try{
+    const rows=all.result as CommercialState[],state=rows.find(r=>r.id===jobId)??emptyCommercial(jobId)
+    const job=(jobs.result as Job[]).find(j=>j.id===jobId)
+    if(!job||state.revision!==expectedRevision)throw Error(reason)
+    const customer=(customers.result as Customer[]).find(c=>c.id===job.customerId),property=(properties.result as Property[]).find(p=>p.id===job.propertyId)
+    if(!customer||!property)throw Error('Job links incomplete.')
+    const latest=(estimates.result as EstimateRevision[]).filter(r=>r.jobId===jobId).sort((a,b)=>b.revision-a.revision)[0]
+    const roof=(roofs.result as RoofMeasurementRevision[]).filter(r=>r.jobId===jobId).sort((a,b)=>b.revision-a.revision)[0]
+    const takeoff=(takeoffs.result as TakeoffRevision[]).filter(r=>r.jobId===jobId).sort((a,b)=>b.revision-a.revision)[0]
+    const profile=(profiles.result as MaterialProfile[]).find(r=>r.id===latest?.profile.id)
+    const sourceCurrent=!!latest&&!!takeoff&&latest.takeoffId===takeoff.id&&latest.measurementId===roof?.id&&takeoff.measurementId===roof?.id&&profile?.revision===latest.profile.revision
+    if(command.type==='record-issued'&&rows.some(r=>r.issued?.number.toLowerCase()===command.number.trim().toLowerCase()))throw Error('Invoice number already recorded on a job.')
+    result=applyCommercial(state,command,{id:crypto.randomUUID(),at:new Date().toISOString(),context:{estimate:latest,customerName:customer.name,address:property.address,business:business.result?.details??blankBusinessSettings().details,sourceCurrent}})
+    commercial.put(result)
+   }catch(e){reason=e instanceof Error?e.message:reason;tx.abort()}
+  }
+  try{await completion}catch{throw Error(reason)}
+  if(!result)throw Error('Commercial record was not saved.')
+  return result
  }finally{db.close()}
 }

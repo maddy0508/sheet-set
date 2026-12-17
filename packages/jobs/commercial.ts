@@ -1,0 +1,54 @@
+import type {EstimateRevision} from './estimate.ts'
+export type BusinessSnapshot={businessName:string;abn:string;address:string;email:string;phone:string;paymentDetails:string;invoiceTerms:string}
+export type CommercialContext={estimate?:EstimateRevision;customerName:string;address:string;business:BusinessSnapshot;sourceCurrent:boolean}
+export type QuoteSnapshot={id:string;revision:number;createdAt:string;estimate:EstimateRevision;customerName:string;address:string;business:BusinessSnapshot;scope:string}
+export type Acceptance={quoteId:string;reference:string;recordedAt:string}
+export type InvoiceDraft={id:string;quoteId:string;createdAt:string;quote:QuoteSnapshot}
+export type Payment={id:string;amountCents:number;reference:string;receivedDate:string;recordedAt:string}
+export type CommercialState={id:string;revision:number;quotes:QuoteSnapshot[];acceptance?:Acceptance;invoice?:InvoiceDraft;issued?:{number:string;recordedAt:string};payments:Payment[]}
+export type CommercialCommand={type:'quote';estimateId:string;scope:string;reviewed:boolean}|{type:'accept';quoteId:string;reference:string}|{type:'invoice'}|{type:'record-issued';number:string}|{type:'payment';amountCents:number;reference:string;receivedDate:string}
+export const emptyCommercial=(jobId:string):CommercialState=>({id:jobId,revision:0,quotes:[],payments:[]})
+function required(value:string,max:number,label:string){if(typeof value!=='string'||!value.trim()||value.trim().length>max)throw Error(label+' is required (maximum '+max+' characters).');return value.trim()}
+function date(value:string){if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value)throw Error('Enter a valid received date.');return value}
+function positive(n:number){if(!Number.isSafeInteger(n)||n<=0)throw Error('Enter a positive amount in whole cents.');return n}
+export function invoiceBalance(state:CommercialState){
+ const total=state.invoice?.quote.estimate.totalCents??0
+ const paidCents=state.payments.reduce((s,p)=>s+p.amountCents,0),balanceCents=total-paidCents
+ return {paidCents,balanceCents,status:!state.issued?'not-issued':balanceCents===0?'paid':paidCents?'part-paid':'unpaid'}
+}
+export function applyCommercial(state:CommercialState,command:CommercialCommand,input:{id:string;at:string;context:CommercialContext}):CommercialState{
+ const {id,at,context}=input
+ const next={...state,revision:state.revision+1}
+ switch(command.type){
+ case 'quote':{
+  if(state.acceptance)throw Error('An accepted quote exists. Variations are not supported in this version.')
+  const estimate=context.estimate
+  if(!context.sourceCurrent||!estimate||estimate.id!==command.estimateId||estimate.jobId!==state.id)throw Error('Save a current estimate before creating a quote.')
+  if(command.reviewed!==true)throw Error('Confirm review of geometry, rates and exclusions.')
+  positive(estimate.totalCents)
+  const quote:QuoteSnapshot={id,revision:state.quotes.length+1,createdAt:at,estimate:structuredClone(estimate),customerName:required(context.customerName,240,'Customer name'),address:required(context.address,500,'Property address'),business:{...context.business,businessName:required(context.business.businessName,240,'Business name in Settings')},scope:required(command.scope,4000,'Reviewed quote scope')}
+  return {...next,quotes:[...state.quotes,quote]}
+ }
+ case 'accept':{
+  const quote=state.quotes.at(-1)
+  if(!quote||quote.id!==command.quoteId||state.acceptance)throw Error('Only the latest unaccepted quote can be recorded as accepted.')
+  return {...next,acceptance:{quoteId:quote.id,reference:required(command.reference,1000,'Customer acceptance evidence'),recordedAt:at}}
+ }
+ case 'invoice':{
+  const quote=state.quotes.find(q=>q.id===state.acceptance?.quoteId)
+  if(!quote||state.invoice)throw Error('One invoice draft requires a recorded accepted quote.')
+  return {...next,invoice:{id,quoteId:quote.id,createdAt:at,quote:structuredClone(quote)}}
+ }
+ case 'record-issued':{
+  if(!state.invoice||state.issued)throw Error('An invoice draft with no recorded issue is required.')
+  return {...next,issued:{number:required(command.number,100,'External invoice number'),recordedAt:at}}
+ }
+ case 'payment':{
+  if(!state.invoice||!state.issued)throw Error('Record the externally issued invoice first.')
+  const amountCents=positive(command.amountCents),reference=required(command.reference,240,'Unique payment reference')
+  if(state.payments.some(p=>p.reference.toLowerCase()===reference.toLowerCase()))throw Error('Payment reference already recorded.')
+  if(amountCents>invoiceBalance(state).balanceCents)throw Error('Payment exceeds outstanding invoice balance.')
+  return {...next,payments:[...state.payments,{id,amountCents,reference,receivedDate:date(command.receivedDate),recordedAt:at}]}
+ }
+ }
+}
