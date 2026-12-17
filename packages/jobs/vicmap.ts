@@ -38,3 +38,17 @@ export function manualLocator(address:string,longitude:number,latitude:number):M
  if(!Number.isFinite(longitude)||!Number.isFinite(latitude)||longitude<112||longitude>154||latitude< -44||latitude> -10)throw Error('Enter valid Australian longitude and latitude.')
  return {addressId:null,propertyId:null,address,qualityCode:null,longitude,latitude,source:'manual-locator',crs:'EPSG:4326'}
 }
+
+export async function searchVicmapWithRetry(address:string,request:typeof fetch=fetch,delay:(ms:number)=>Promise<void>=ms=>new Promise(resolve=>setTimeout(resolve,ms))){
+ const url=buildVicmapQuery(address)
+ for(let attempt=0;attempt<3;attempt++){
+  let response:Response
+  try{response=await request(url,{credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)})}
+  catch(error){if(attempt===2)throw Error('Vicmap connection failed after 3 attempts: '+(error instanceof Error?error.name:'network error'));await delay(500*2**attempt);continue}
+  if(response.ok)return parseVicmapResponse(await response.json())
+  if(![408,429,500,502,503,504].includes(response.status)||attempt===2)throw Error('Vicmap address service HTTP '+response.status+' (attempt '+(attempt+1)+').')
+  if(response.status===429&&response.headers.has('Retry-After'))throw Error('Vicmap rate limited the request. Retry later.')
+  await delay(500*2**attempt)
+ }
+ throw Error('Vicmap unavailable.')
+}

@@ -1,3 +1,5 @@
+import {buildEstimate,validateProfile} from '../../../packages/jobs/estimate.ts'
+import type {MaterialProfile,EstimateRevision,ManualCharge,TaxTreatment} from '../../../packages/jobs/estimate.ts'
 import {parseRoofOutlineRun} from '../../../packages/jobs/ai-outline.ts'
 import type {AiOutlineReference} from '../../../packages/jobs/ai-outline.ts'
 import {parseModelProposal} from '../../../packages/jobs/roof-proposal.ts'
@@ -15,7 +17,7 @@ import type { OutboxEntry, RecordedOutcome, Workspace } from '../../../packages/
 import type { CreateJobMutation, Customer, Job, JobRecord, Property, JobInput, UpdateJobMutation } from '../../../packages/jobs/jobs'
 
 const databaseName = 'sheet-set'
-const databaseVersion = 8
+const databaseVersion = 9
 const jobStores = ['customers', 'properties', 'jobs']
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -24,7 +26,7 @@ function openDatabase(): Promise<IDBDatabase> {
     let blocked = false
 
     request.onupgradeneeded = () => {
-      for (const store of [...jobStores, 'outbox', 'drafts', 'settings', 'syncMeta', 'roofMeasurements', 'propertyLocations', 'imageEvidence', 'takeoffs']) {
+      for (const store of [...jobStores, 'outbox', 'drafts', 'settings', 'syncMeta', 'roofMeasurements', 'propertyLocations', 'imageEvidence', 'takeoffs', 'materialProfiles', 'estimates']) {
         if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store, { keyPath: 'id' })
       }
     }
@@ -349,6 +351,44 @@ export async function saveTakeoff(jobId:string,measurement:RoofMeasurementRevisi
    takeoffs.add(record)
   }
   try{await completion}catch(error){if(conflict)throw Error('Roof or takeoff revision changed. Reopen the job before saving.');throw error}
+  return record
+ }finally{db.close()}
+}
+
+export async function listMaterialProfiles():Promise<MaterialProfile[]>{
+ const db=await openDatabase()
+ try{const tx=db.transaction('materialProfiles','readonly'),req=tx.objectStore('materialProfiles').getAll();await committed(tx);return (req.result as MaterialProfile[]).sort((a,b)=>a.name.localeCompare(b.name))}finally{db.close()}
+}
+export async function saveMaterialProfile(input:MaterialProfile,expectedRevision:number):Promise<MaterialProfile>{
+ const record=validateProfile({...input,revision:expectedRevision+1})
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction('materialProfiles','readwrite',{durability:'strict'}),completion=committed(tx),store=tx.objectStore('materialProfiles'),old=store.get(record.id)
+  let conflict=false
+  old.onsuccess=()=>{if((old.result?.revision??0)!==expectedRevision){conflict=true;tx.abort();return}store.put(record)}
+  try{await completion}catch(e){if(conflict)throw Error('Profile changed in another tab. Reopen Settings.');throw e}
+  return record
+ }finally{db.close()}
+}
+export async function listEstimates(jobId:string):Promise<EstimateRevision[]>{
+ const db=await openDatabase()
+ try{const tx=db.transaction('estimates','readonly'),req=tx.objectStore('estimates').getAll();await committed(tx);return (req.result as EstimateRevision[]).filter(r=>r.jobId===jobId).sort((a,b)=>b.revision-a.revision)}finally{db.close()}
+}
+export async function saveEstimate(jobId:string,takeoff:TakeoffRevision,profile:MaterialProfile,manual:ManualCharge[],tax:TaxTreatment,expectedRevision:number):Promise<EstimateRevision>{
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['jobs','roofMeasurements','takeoffs','materialProfiles','estimates'],'readwrite',{durability:'strict'}),completion=committed(tx)
+  const job=tx.objectStore('jobs').get(jobId),roofs=tx.objectStore('roofMeasurements').getAll(),takeoffs=tx.objectStore('takeoffs').getAll(),actualProfile=tx.objectStore('materialProfiles').get(profile.id),estimates=tx.objectStore('estimates'),history=estimates.getAll()
+  let record:EstimateRevision|undefined,reason='Saved source revision changed. Reopen the job before estimating.'
+  history.onsuccess=()=>{
+   const roof=(roofs.result as RoofMeasurementRevision[]).filter(r=>r.jobId===jobId).sort((a,b)=>b.revision-a.revision)[0]
+   const current=(takeoffs.result as TakeoffRevision[]).filter(r=>r.jobId===jobId).sort((a,b)=>b.revision-a.revision)[0]
+   const revision=(history.result as EstimateRevision[]).filter(r=>r.jobId===jobId).reduce((n,r)=>Math.max(n,r.revision),0)
+   if(!job.result||!current||current.id!==takeoff.id||current.measurementId!==roof?.id||actualProfile.result?.revision!==profile.revision||revision!==expectedRevision){tx.abort();return}
+   try{record={...buildEstimate(current,actualProfile.result,manual,tax),id:crypto.randomUUID(),jobId,revision:revision+1,createdAt:new Date().toISOString(),status:'draft',manualCharges:manual.map(r=>({...r}))};estimates.add(record)}catch(e){reason=e instanceof Error?e.message:reason;tx.abort()}
+  }
+  try{await completion}catch{throw Error(reason)}
+  if(!record)throw Error('Estimate was not saved.')
   return record
  }finally{db.close()}
 }

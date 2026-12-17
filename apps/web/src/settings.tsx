@@ -1,3 +1,4 @@
+import { MaterialProfiles } from './material-profiles'
 import { useEffect, useRef, useState } from 'react'
 import { readBusinessSettings, saveBusinessSettings, businessFields } from './job-store'
 import type { BusinessSettings, BusinessDetails } from './job-store'
@@ -14,6 +15,7 @@ export function Settings({ onDirty }: { onDirty: (dirty: boolean) => void }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const saving = useRef(false)
+  const [profileDirty,setProfileDirty]=useState(false)
   const dirty = !!(saved && details && businessFields.some(key => saved.details[key] !== details[key]))
   useEffect(() => {
     let active = true
@@ -22,13 +24,13 @@ export function Settings({ onDirty }: { onDirty: (dirty: boolean) => void }) {
     }, () => { if (active) setLoadError(true) })
     return () => { active = false }
   }, [attempt])
-  useEffect(() => { onDirty(dirty || busy); return () => onDirty(false) }, [dirty, busy, onDirty])
+  useEffect(() => { onDirty(dirty || busy || profileDirty); return () => onDirty(false) }, [dirty, busy, profileDirty, onDirty])
   useEffect(() => {
-    if (!dirty && !busy) return
+    if (!dirty && !busy && !profileDirty) return
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty, busy])
+  }, [dirty, busy, profileDirty])
   if (loadError) return <section className="panel detail"><p role="alert">Settings could not be loaded.</p><button onClick={() => {setLoadError(false);setAttempt(x => x+1)}}>Retry</button></section>
   if (!saved || !details) return <p role="status">Loading settings…</p>
   async function save(event: React.FormEvent) {
@@ -41,7 +43,7 @@ export function Settings({ onDirty }: { onDirty: (dirty: boolean) => void }) {
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save settings.') }
     finally { setBusy(false); saving.current = false }
   }
-  return <section className="panel detail settings-panel">
+  return <><section className="panel detail settings-panel">
     <h2>Business details</h2>
     <p className="storage-status">Device only · Server sync not connected</p>
     <p>Enter the business information to use in future quotes and invoices. Blank values are not verified business details.</p>
@@ -58,5 +60,5 @@ export function Settings({ onDirty }: { onDirty: (dirty: boolean) => void }) {
         <div className="actions"><button type="button" disabled={!dirty} onClick={() => {setDetails(saved.details);setMessage('');setError('')}}>Discard changes</button><button className="primary" type="submit" disabled={!dirty}>{busy ? 'Saving…' : 'Save settings'}</button></div>
       </fieldset>
     </form>
-  </section>
+  </section><MaterialProfiles onDirty={setProfileDirty}/></>
 }

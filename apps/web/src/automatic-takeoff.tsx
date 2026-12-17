@@ -2,7 +2,9 @@ import {useEffect,useState,useRef} from 'react'
 import {deriveRoofTakeoff} from '../../../packages/jobs/roof-takeoff.ts'
 import type {RoofTakeoff,TakeoffRevision,TakeoffSettings} from '../../../packages/jobs/roof-takeoff.ts'
 import type {RoofMeasurementRevision} from '../../../packages/jobs/roof-geometry.ts'
-import {listTakeoffs,saveTakeoff} from './job-store'
+import {DraftEstimate} from './draft-estimate'
+import type {MaterialProfile} from '../../../packages/jobs/estimate.ts'
+import {listMaterialProfiles,listTakeoffs,saveTakeoff} from './job-store'
 const metres=(mm:number)=>(mm/1000).toFixed(2)+' m'
 function Layout({result}:{result:RoofTakeoff}){
  const points=result.planes.flatMap(p=>p.sheets.flatMap(s=>s.polygon))
@@ -17,6 +19,9 @@ function Layout({result}:{result:RoofTakeoff}){
 export function AutomaticTakeoff({jobId,measurement,geometryDirty}:{jobId:string;measurement?:RoofMeasurementRevision;geometryDirty:boolean}){
  const [history,setHistory]=useState<TakeoffRevision[]|null>(null),[cover,setCover]=useState(''),[allowance,setAllowance]=useState('50'),[lap,setLap]=useState('5')
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
+ const [profiles,setProfiles]=useState<MaterialProfile[]>([])
+ const [profileId,setProfileId]=useState('')
+ useEffect(()=>{let active=true;listMaterialProfiles().then(rows=>{if(active)setProfiles(rows)},()=>{if(active)setError('Material profiles could not be loaded.')});return()=>{active=false}},[jobId])
  const running=useRef(false)
  useEffect(()=>{
   let active=true
@@ -47,7 +52,8 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty}:{jobId:string
  {geometryDirty&&<p role="alert">Save or discard the roof edits before saving a new takeoff. The displayed result uses the last saved geometry.</p>}
  {history?.length&&history[0]!.measurementId!==measurement.id?<p>Previous takeoff belongs to an older geometry revision. Recalculate before use.</p>:null}
  <fieldset disabled={busy||history===null}>
- <div className="field"><label htmlFor="auto-cover">Profile cover width (mm)</label><input id="auto-cover" inputMode="numeric" value={cover} onChange={e=>{setCover(e.target.value);setMessage('')}}/></div>
+ <label htmlFor="takeoff-profile">Use material profile</label><select id="takeoff-profile" value={profileId} onChange={e=>{setProfileId(e.target.value);const p=profiles.find(v=>v.id===e.target.value);if(p)setCover(String(p.coverWidthMm));setMessage('')}}><option value="">Manual cover width</option>{profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
+ <div className="field"><label htmlFor="auto-cover">Profile cover width (mm)</label><input id="auto-cover" inputMode="numeric" value={cover} onChange={e=>{setCover(e.target.value);setProfileId('');setMessage('')}}/></div>
  <div className="field"><label htmlFor="auto-allowance">Stock blank allowance (mm)</label><input id="auto-allowance" inputMode="numeric" value={allowance} onChange={e=>{setAllowance(e.target.value);setMessage('')}}/></div>
  <div className="field"><label htmlFor="auto-lap">Ridge and hip capping allowance (%)</label><input id="auto-lap" inputMode="decimal" value={lap} onChange={e=>{setLap(e.target.value);setMessage('')}}/></div>
  {validation&&<p role="alert">{validation}</p>}
@@ -57,6 +63,7 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty}:{jobId:string
  <p className="muted">Unknown and transition edges require operator classification. Eave length is geometric only; gutters, flashings, valley materials, fasteners, minimum pitch, laps and profile constraints are not inferred.</p>
  <details><summary>Stock blank schedule</summary>{result.planes.map(p=><section key={p.planeIndex}><h4>Plane {p.planeIndex+1}</h4><ol>{p.sheets.map(s=><li key={s.number}>{s.lengthMm} mm</li>)}</ol></section>)}</details></>}
  <button className="primary" type="button" disabled={!result||geometryDirty||same} onClick={()=>void save()}>Save takeoff draft</button></fieldset>
+ <DraftEstimate jobId={jobId} takeoff={history?.[0]?.measurementId===measurement.id?history[0]:undefined} profiles={profiles} blocked={geometryDirty||!same||busy}/>
  {saved&&<p>Saved takeoff revision {saved.revision} · measurement revision {saved.measurementRevision}</p>}
  </>}
  {message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}

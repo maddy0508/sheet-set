@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import {manualLocator,searchVicmap} from '../../../packages/jobs/vicmap.ts'
+import {manualLocator,searchVicmapWithRetry} from '../../../packages/jobs/vicmap.ts'
 import type {AddressCandidate,Locator,PropertyLocationRevision} from '../../../packages/jobs/vicmap.ts'
 import type {JobRecord} from '../../../packages/jobs/jobs'
 import {listPropertyLocations,savePropertyLocation} from './job-store'
@@ -72,7 +72,7 @@ export function MapsWorkspace({rows,initialJobId,online,onDirty,onOpenJob,onNewJ
   if(changed&&!window.confirm('Discard unconfirmed property location and search again?'))return
   const gen=generation.current
   setBusy(true);setError('');setMessage('');setResults(null);setTruncated(false);setCandidate(null)
-  try{const found=await searchVicmap(query);if(generation.current===gen){setResults(found.candidates);setTruncated(found.truncated)}}catch(cause){if(generation.current===gen)setError(cause instanceof Error?cause.message:'Address search unavailable.')}finally{if(generation.current===gen)setBusy(false)}
+  try{const found=await searchVicmapWithRetry(query);if(generation.current===gen){setResults(found.candidates);setTruncated(found.truncated)}}catch(cause){if(generation.current===gen)setError(cause instanceof Error?cause.message:'Address search unavailable.')}finally{if(generation.current===gen)setBusy(false)}
  }
  async function confirm(){
   if(!job||!candidate||history===null||busy)return
