@@ -73,7 +73,7 @@ function App() {
       <main>
         {screen.name === 'dashboard' && <>
           <div className="page-heading"><h1 ref={heading} tabIndex={-1}>Dashboard</h1><button className="primary" disabled={records.state !== 'ready'} onClick={() => setScreen({ name: 'new' })}>{draft ? 'Resume draft' : 'New job'}</button></div>
-          <form className="panel search" onSubmit={event => {event.preventDefault(); setStatusFilter('all'); setShowArchived(false); setScreen({name:'jobs'})}}><label htmlFor="dashboard-search">Find a job</label><input id="dashboard-search" type="search" value={query} placeholder="Customer name or property address" onChange={e => setQuery(e.target.value)} /><button type="submit" disabled={records.state !== 'ready'}>Search jobs</button>{query.trim() && records.state === 'ready' && <ul className="job-list">{searchJobs(rows.filter(row => row.job.status !== 'archived'), query).slice(0,5).map(record => <li key={record.job.id}><button type="button" className="job-row" onClick={() => setScreen({name:'detail',record})}>{record.property.address}<span className="customer">{record.customer.name}</span></button></li>)}</ul>}</form>
+          <form className="panel search" onSubmit={event => {event.preventDefault(); setStatusFilter('all'); setShowArchived(false); setScreen({name:'jobs'})}}><label htmlFor="dashboard-search">Find a job</label><input id="dashboard-search" type="search" value={query} placeholder="Name or address" onChange={e => setQuery(e.target.value)} /><button type="submit" disabled={records.state !== 'ready'}>Search jobs</button>{query.trim() && records.state === 'ready' && <ul className="job-list">{searchJobs(rows.filter(row => row.job.status !== 'archived'), query).slice(0,5).map(record => <li key={record.job.id}><button type="button" className="job-row" onClick={() => setScreen({name:'detail',record})}>{record.property.address}<span className="customer">{record.customer.name}</span></button></li>)}</ul>}</form>
           {records.state === 'loading' && <p role="status">Loading jobs…</p>}
           {records.state === 'error' && <div className="panel empty"><p role="alert">Jobs could not be loaded.</p><button onClick={() => { setRecords({state:'loading'}); retryLoad(n => n + 1) }}>Try again</button></div>}
           {records.state === 'ready' && <>
@@ -117,7 +117,7 @@ function App() {
                   <input
                     id="job-search"
                     type="search"
-                    placeholder="Customer name or property address"
+                    placeholder="Name or address"
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                   />

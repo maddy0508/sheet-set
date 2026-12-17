@@ -118,3 +118,8 @@ input[type="checkbox"] { width: 18px; min-height: 18px; margin-inline: 8px; vert
 
 .brand-logo { display: block; width: 165px; height: 80px; object-fit: contain; flex-shrink: 0; }
 @media (max-width: 819px) { .brand-logo { width: 132px; height: 64px; } }
+
+/* Programmatically focused headings are not interactive controls. Keep focus rings on controls. */
+h1[tabindex="-1"]:focus { outline: none; }
+.empty { text-transform: uppercase; letter-spacing: .05em; }
+@media (max-width: 819px) { .metric { grid-template-rows: 2.8em auto; align-content: start; } }
