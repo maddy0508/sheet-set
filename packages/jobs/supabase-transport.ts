@@ -2,8 +2,8 @@ import type { JobMutation, SyncOutcome, Workspace } from './sync.ts'
 export type BackendConfig={projectUrl:string;publishableKey:string}
 export interface JobTransport {workspace:Workspace;send:(mutation:JobMutation)=>Promise<SyncOutcome>}
 export async function connectJobTransport(config:BackendConfig,accessToken:string,request:typeof fetch=fetch):Promise<JobTransport> {
-  const url=new URL(config.projectUrl)
-  if(url.protocol!=='https:' || !/^[a-z0-9]+\.supabase\.co$/.test(url.hostname) || url.port || url.pathname!=='/' || url.search || url.hash || url.username || url.password || !config.publishableKey.startsWith('sb_publishable_') || !accessToken) throw Error('Invalid backend configuration or session.')
+  const url=validateBackendConfig(config)
+  if(!accessToken)throw Error('Invalid backend session.')
   const headers={'apikey':config.publishableKey,'Authorization':'Bearer '+accessToken,'Content-Type':'application/json'}
   const rpc=(name:string,payload:unknown)=>request(url.origin+'/rest/v1/rpc/'+name,{method:'POST',headers,body:JSON.stringify(payload),cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(15000)})
   const identity=await rpc('current_sheet_set_operator',{})
@@ -29,4 +29,10 @@ export async function connectJobTransport(config:BackendConfig,accessToken:strin
       return {kind:'retry'}
     }catch{return {kind:'retry'}}
   }}
+}
+
+export function validateBackendConfig(config:BackendConfig):URL {
+  const url=new URL(config.projectUrl)
+  if(url.protocol!=='https:' || !/^[a-z0-9]+\.supabase\.co$/.test(url.hostname) || url.port || url.pathname!=='/' || url.search || url.hash || url.username || url.password || !config.publishableKey.startsWith('sb_publishable_'))throw Error('Invalid backend configuration.')
+  return url
 }
