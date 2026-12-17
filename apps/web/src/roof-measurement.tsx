@@ -12,6 +12,7 @@ import {buildRoof3d,parseFall,parseAnchor} from '../../../packages/jobs/roof-3d.
 import type {Roof3d} from '../../../packages/jobs/roof-3d.ts'
 import {Roof3dPreview} from './roof-3d-preview'
 import {ImageTrace} from './image-trace'
+import type {AiOutlineReference} from '../../../packages/jobs/ai-outline.ts'
 const fmt=(value:number)=> (value/1000000).toFixed(2)+' m²'
 type Input={vertices:string;pitch:string;fall:string;anchor:string}
 const blank=():Input=>({vertices:'',pitch:'',fall:'',anchor:''})
@@ -32,11 +33,12 @@ export function RoofMeasurement({jobId,onDirty}:{jobId:string;onDirty:(dirty:boo
  const [selected,setSelected]=useState(0)
  const [imageEvidenceId,setImageEvidenceId]=useState<string|undefined>(undefined)
  const [proposalJson,setProposalJson]=useState<string|undefined>(undefined)
+ const [aiOutline,setAiOutline]=useState<AiOutlineReference|undefined>(undefined)
  const [error,setError]=useState(''),[message,setMessage]=useState('')
  const [busy,setBusy]=useState(false),[loadError,setLoadError]=useState(false),[attempt,retry]=useState(0)
  const running=useRef(false),latest=history?.[0],current=inputs[selected]??inputs[0]!
- const dirty=history!==null&&(JSON.stringify(inputs)!==JSON.stringify(fromRow(latest))||imageEvidenceId!==latest?.imageEvidenceId||proposalJson!==latest?.proposalJson)
- function restore(row?:RoofMeasurementRevision){setInputs(fromRow(row));setSelected(0);setImageEvidenceId(row?.imageEvidenceId);setProposalJson(row?.proposalJson)}
+ const dirty=history!==null&&(JSON.stringify(inputs)!==JSON.stringify(fromRow(latest))||imageEvidenceId!==latest?.imageEvidenceId||proposalJson!==latest?.proposalJson||JSON.stringify(aiOutline)!==JSON.stringify(latest?.aiOutline))
+ function restore(row?:RoofMeasurementRevision){setInputs(fromRow(row));setSelected(0);setImageEvidenceId(row?.imageEvidenceId);setProposalJson(row?.proposalJson);setAiOutline(row?.aiOutline)}
  useEffect(()=>{
   let active=true
   listRoofMeasurements(jobId).then(rows=>{if(active){setHistory(rows);restore(rows[0]);setLoadError(false)}},()=>{if(active)setLoadError(true)})
@@ -53,18 +55,18 @@ export function RoofMeasurement({jobId,onDirty}:{jobId:string;onDirty:(dirty:boo
  async function save(){
   if(!planes||!result||!history||running.current)return
   running.current=true;setBusy(true);setError('');setMessage('')
-  try{const next=await saveRoofMeasurement(jobId,latest?.revision??0,planes,imageEvidenceId,proposalJson);setHistory([next,...history]);restore(next);setMessage('Measurement revision '+next.revision+' saved on this device')}
+  try{const next=await saveRoofMeasurement(jobId,latest?.revision??0,planes,imageEvidenceId,proposalJson,aiOutline);setHistory([next,...history]);restore(next);setMessage('Measurement revision '+next.revision+' saved on this device')}
   catch(cause){setError(cause instanceof Error?cause.message:'Measurement could not be saved.')}
   finally{running.current=false;setBusy(false)}
  }
  return <section className="panel detail roof-measurement">
   <h2>Roof measurement</h2>
-  <p className="storage-status">{proposalJson?'Imported 3D geometry · '+parseModelProposal(proposalJson).evidence.sourceName+' · Editable proposal':imageEvidenceId?'Calibrated image geometry · Local image frame':'Manual field input · Local millimetres'} · Draft only</p>
+  <p className="storage-status">{proposalJson?'Imported 3D geometry · '+parseModelProposal(proposalJson).evidence.sourceName+' · Editable proposal':imageEvidenceId?(aiOutline?'Calibrated image geometry · AI-assisted draft':'Calibrated image geometry · Local image frame'):'Manual field input · Local millimetres'} · Draft only</p>
   <p>Enter each plane's horizontal plan vertices in boundary order, using one common local X, Y reference for the entire roof. Split shared edges at matching vertices. Do not repeat the closing vertex. Enter known pitch separately for each plane.</p>
   {loadError?<><p role="alert">Measurement history could not be loaded.</p><button onClick={()=>{setLoadError(false);retry(n=>n+1)}}>Retry measurements</button></>:history===null?<p role="status">Loading measurement history…</p>:<>
-   <ImportRoofProposal disabled={busy} onUse={(raw,proposal)=>{if(inputs.some(p=>p.vertices.trim())&&!window.confirm('Replace this roof draft with the imported source frame? Saved revisions remain unchanged.'))return;setInputs(proposal.planes.map(p=>({vertices:p.vertices.map(v=>v.x+','+v.y).join('\n'),pitch:String(p.pitchCentidegrees!/100),fall:String(p.fallAzimuthCentidegrees!/100),anchor:String(p.anchorHeightMm)})));setSelected(0);setImageEvidenceId(undefined);setProposalJson(raw);setMessage('')}}/>
-   <ImageTrace jobId={jobId} activeEvidenceId={imageEvidenceId} disabled={busy} onUse={(id,vertices)=>{const text=vertices.map(p=>p.x+','+p.y).join('\n');if(id!==imageEvidenceId){if(inputs.some(p=>p.vertices.trim())&&!window.confirm('Replace the current roof draft with this image-frame plane? Saved revisions remain unchanged.'))return;setInputs([{...blank(),vertices:text}]);setSelected(0);setImageEvidenceId(id);setProposalJson(undefined)}else change({vertices:text});setMessage('')}}/>
-   {(imageEvidenceId||proposalJson)&&<button type="button" disabled={busy} onClick={()=>{if(window.confirm('Start a new manual local frame? Saved revisions remain unchanged.')){setImageEvidenceId(undefined);setProposalJson(undefined);setInputs([blank()]);setSelected(0);setMessage('')}}}>Start new manual roof frame</button>}
+   <ImportRoofProposal disabled={busy} onUse={(raw,proposal)=>{if(inputs.some(p=>p.vertices.trim())&&!window.confirm('Replace this roof draft with the imported source frame? Saved revisions remain unchanged.'))return;setInputs(proposal.planes.map(p=>({vertices:p.vertices.map(v=>v.x+','+v.y).join('\n'),pitch:String(p.pitchCentidegrees!/100),fall:String(p.fallAzimuthCentidegrees!/100),anchor:String(p.anchorHeightMm)})));setSelected(0);setImageEvidenceId(undefined);setProposalJson(raw);setAiOutline(undefined);setMessage('')}}/>
+   <ImageTrace jobId={jobId} activeEvidenceId={imageEvidenceId} disabled={busy} onUse={(id,vertices,ai)=>{const text=vertices.map(p=>p.x+','+p.y).join('\n');if(id!==imageEvidenceId){if(inputs.some(p=>p.vertices.trim())&&!window.confirm('Replace the current roof draft with this image-frame plane? Saved revisions remain unchanged.'))return;setInputs([{...blank(),vertices:text}]);setSelected(0);setImageEvidenceId(id);setProposalJson(undefined)}else change({vertices:text});setAiOutline(ai);setMessage('')}}/>
+   {(imageEvidenceId||proposalJson)&&<button type="button" disabled={busy} onClick={()=>{if(window.confirm('Start a new manual local frame? Saved revisions remain unchanged.')){setImageEvidenceId(undefined);setProposalJson(undefined);setAiOutline(undefined);setInputs([blank()]);setSelected(0);setMessage('')}}}>Start new manual roof frame</button>}
    <fieldset disabled={busy}>
     <div className="actions plane-tabs">{inputs.map((_,i)=><button type="button" key={i} aria-pressed={selected===i} onClick={()=>setSelected(i)}>Plane {i+1}</button>)}<button type="button" disabled={inputs.length>=20} onClick={()=>{setSelected(inputs.length);setInputs([...inputs,blank()]);setMessage('')}}>Add roof plane</button>{inputs.length>1&&<button type="button" onClick={()=>{if(window.confirm('Remove this plane from the draft?')){setInputs(inputs.filter((_,i)=>i!==selected));setSelected(0);setMessage('')}}}>Remove selected plane</button>}</div>
     <div className="field"><label htmlFor="plane-vertices">Plane vertices (mm)</label><textarea id="plane-vertices" rows={6} placeholder={'0,0\n10000,0\n10000,5000\n0,5000'} value={current.vertices} onChange={e=>change({vertices:e.target.value})}/></div>

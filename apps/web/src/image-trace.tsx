@@ -5,15 +5,21 @@ import type {PointMm} from '../../../packages/jobs/roof-geometry.ts'
 import {parseGroundScale,validateImageCalibration,traceToLocalPlane} from '../../../packages/jobs/image-trace.ts'
 import type {ImageEvidence} from '../../../packages/jobs/image-trace.ts'
 import {listImageEvidence,saveImageEvidence} from './job-store'
+import {parseRoofOutlineRun} from '../../../packages/jobs/ai-outline.ts'
+import type {AiOutlineReference} from '../../../packages/jobs/ai-outline.ts'
 
-export function ImageTrace({jobId,activeEvidenceId,onUse,disabled}:{jobId:string;activeEvidenceId?:string;onUse:(id:string,vertices:PointMm[])=>void;disabled:boolean}){
+export function ImageTrace({jobId,activeEvidenceId,onUse,disabled}:{jobId:string;activeEvidenceId?:string;onUse:(id:string,vertices:PointMm[],ai?:AiOutlineReference)=>void;disabled:boolean}){
  const [records,setRecords]=useState<ImageEvidence[]|null>(null),[selected,setSelected]=useState('')
  const [file,setFile]=useState<File|null>(null),[source,setSource]=useState(''),[licence,setLicence]=useState(''),[scale,setScale]=useState('')
  const [allowed,setAllowed]=useState(false),[aiAllowed,setAiAllowed]=useState(false),[busy,setBusy]=useState(false)
  const [message,setMessage]=useState(''),[error,setError]=useState(''),[trace,setTrace]=useState(''),[drawing,setDrawing]=useState(false),[url,setUrl]=useState('')
+ const [runJson,setRunJson]=useState(''),[aiReference,setAiReference]=useState<AiOutlineReference|undefined>(undefined)
  const working=useRef(false)
  const svg=useRef<SVGSVGElement>(null)
  const record=records?.find(row=>row.id===selected)
+ let aiResult:ReturnType<typeof parseRoofOutlineRun>|null=null,aiError=''
+ if(runJson.trim()&&record){try{aiResult=parseRoofOutlineRun(runJson,record)}catch(cause){aiError=cause instanceof Error?cause.message:'Invalid AI result.'}}
+ useEffect(()=>{setRunJson('');setAiReference(undefined)},[selected])
  useEffect(()=>{
   let active=true
   listImageEvidence(jobId).then(rows=>{if(active){setRecords(rows);setSelected(rows.find(row=>row.id===activeEvidenceId)?.id??rows[0]?.id??'')}},()=>{if(active)setError('Image evidence could not be loaded.')})
@@ -56,14 +62,14 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled}:{jobId:string
   if(x>=0&&x<=record.widthPx&&y>=0&&y<=record.heightPx)setTrace(previous=>previous.trim()?previous.trimEnd()+'\n'+x+','+y:x+','+y)
  }
  return <details className="image-trace"><summary>Calibrated image tracing</summary>
-  <p>Use only an orthorectified raster with a known ground scale and permission for commercial storage, display and measurement. Pixels map to a local image frame, not a georeferenced map. AI processing is disabled; no imagery leaves this device.</p>
+  <p>Use only an orthorectified raster with a known ground scale and permission for commercial storage, display and measurement. Pixels map to a local image frame, not a georeferenced map. Hosted inference runs separately on a trusted workstation; this application does not upload imagery.</p>
   <form onSubmit={save}><fieldset disabled={busy||disabled||records===null}>
    <div className="field"><label htmlFor="roof-image-file">Roof image file</label><input id="roof-image-file" type="file" accept="image/png,image/jpeg,image/webp" onChange={event=>setFile(event.target.files?.[0]??null)}/></div>
    <div className="field"><label htmlFor="roof-image-source">Image source</label><input id="roof-image-source" value={source} onChange={event=>setSource(event.target.value)} maxLength={240}/></div>
    <div className="field"><label htmlFor="roof-image-licence">Image licence or permission</label><textarea id="roof-image-licence" value={licence} onChange={event=>setLicence(event.target.value)} maxLength={1000}/></div>
    <div className="field"><label htmlFor="roof-image-scale">Ground scale (mm/pixel)</label><input id="roof-image-scale" inputMode="decimal" value={scale} onChange={event=>setScale(event.target.value)}/></div>
    <label className="check-field"><input type="checkbox" checked={allowed} onChange={event=>setAllowed(event.target.checked)}/> I confirm this is a calibrated orthorectified image and commercial display, storage and manual measurement are permitted.</label>
-   <label className="check-field"><input type="checkbox" checked={aiAllowed} onChange={event=>setAiAllowed(event.target.checked)}/> The source licence also explicitly permits commercial AI analysis (recorded only; no inference runs).</label>
+   <label className="check-field"><input type="checkbox" checked={aiAllowed} onChange={event=>setAiAllowed(event.target.checked)}/> The source licence also explicitly permits commercial AI analysis (recorded for proposal imports).</label>
    <button className="primary" type="submit" disabled={!file||!allowed||!source.trim()||!licence.trim()||!scale.trim()}>Save image evidence</button>
   </fieldset></form>
   {message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}
@@ -74,10 +80,11 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled}:{jobId:string
     <polygon points={pixels.map(p=>p.x+','+p.y).join(' ')} fill="#1fb6c9" fillOpacity=".25" stroke="#1fb6c9" strokeWidth="2" vectorEffect="non-scaling-stroke"/>
     {pixels.map((p,i)=><circle key={i} cx={p.x} cy={p.y} r={Math.max(record.widthPx,record.heightPx)/100} fill="#fff"/>)}
    </svg>}
+   {record.aiAllowed&&<details><summary>Import Roboflow roof candidates</summary><p>Paste the result JSON from the authorised SAM 3 pilot for this exact image. Select the correct building; confidence is a model score, not measured accuracy. Outlines are not roof planes or pitch evidence.</p><label htmlFor="sam3-result">Roboflow pilot JSON</label><textarea id="sam3-result" rows={5} maxLength={2000000} value={runJson} disabled={busy||disabled} onChange={e=>{setRunJson(e.target.value);setAiReference(undefined)}}/>{aiError&&<p role="alert">{aiError}</p>}{aiResult&&<><p>{aiResult.candidates.length} valid candidates · {aiResult.rejected} rejected</p>{aiResult.candidates.map((c,i)=><button type="button" key={i} disabled={busy||disabled} onClick={()=>{setTrace(c.pixels.map(p=>p.x+','+p.y).join('\n'));setAiReference({runJson,candidateIndex:i});setDrawing(false)}}>Preview candidate {i+1} ({Math.round(c.confidence*100)}%)</button>)}</>}</details>}
    <div className="actions"><button type="button" disabled={busy||disabled} aria-pressed={drawing} onClick={()=>setDrawing(v=>!v)}>{drawing?'Stop adding vertices':'Start adding vertices'}</button><button type="button" disabled={!trace.trim()||busy||disabled} onClick={()=>setTrace(t=>t.trimEnd().split('\n').slice(0,-1).join('\n'))}>Undo last vertex</button><button type="button" disabled={!trace.trim()||busy||disabled} onClick={()=>setTrace('')}>Clear trace</button></div>
    <div className="field"><label htmlFor="roof-image-trace">Trace pixel vertices</label><textarea id="roof-image-trace" rows={5} value={trace} onChange={event=>setTrace(event.target.value)} disabled={busy||disabled} placeholder={'0,0\n100,0\n100,50\n0,50'}/></div>
    {validation&&<p role="alert">{validation}</p>}
-   <button className="primary" type="button" disabled={!local||busy||disabled} onClick={()=>{if(local){onUse(record.id,local);setDrawing(false)}}}>Use traced plane</button>
+   <button className="primary" type="button" disabled={!local||busy||disabled} onClick={()=>{if(local){onUse(record.id,local,aiReference);setDrawing(false)}}}>Use traced plane</button>
    <p className="muted">Trace is temporary until used in a measurement draft. Confirm geometry and save separately. Scale and source permissions are operator-supplied, not independently certified.</p>
   </>}
  </details>
