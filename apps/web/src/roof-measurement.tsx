@@ -5,6 +5,7 @@ import {measureRoof} from '../../../packages/jobs/roof-model.ts'
 import type {RoofPlane,RoofTotals} from '../../../packages/jobs/roof-model.ts'
 import {listRoofMeasurements,saveRoofMeasurement} from './job-store'
 import {DraftTakeoff} from './draft-takeoff'
+import {AutomaticTakeoff} from './automatic-takeoff'
 import {buildRoof3d,parseFall,parseAnchor} from '../../../packages/jobs/roof-3d.ts'
 import type {Roof3d} from '../../../packages/jobs/roof-3d.ts'
 import {Roof3dPreview} from './roof-3d-preview'
@@ -72,8 +73,9 @@ export function RoofMeasurement({jobId,onDirty}:{jobId:string;onDirty:(dirty:boo
     <div className="actions"><button disabled={!dirty} onClick={()=>{restore(latest);setMessage('');setError('')}}>Discard measurement edits</button><button className="primary" disabled={!dirty||!result} onClick={()=>void save()}>Save measurement draft</button></div>
     {history.length>0&&<><h3>Measurement history</h3><ul>{history.map(row=><li key={row.id}>Revision {row.revision} · {fmt(row.roofTotals?.planAreaMm2??row.measurement.planAreaMm2)} plan area {row.id!==latest?.id&&<button onClick={()=>{if(!dirty||window.confirm('Replace unsaved edits with previous revision?')){restore(row);setMessage('Previous revision loaded for editing; save creates a new revision.')}}}>Restore revision {row.revision}</button>}</li>)}</ul></>}
    </fieldset>
-   <p className="muted">Not for manufacture. Geometry is not yet synchronised to the server. Shared edges are not automatically classified as ridges, hips or valleys.</p>
+   <p className="muted">Not for manufacture. Geometry is not yet synchronised to the server. Automatic draft edge classification and stock layout require complete 3D geometry.</p>
   </>}
+  <AutomaticTakeoff jobId={jobId} measurement={latest} geometryDirty={dirty||busy}/>
   <DraftTakeoff/>
  </section>
 }

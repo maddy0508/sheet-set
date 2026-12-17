@@ -1,0 +1,64 @@
+import {useEffect,useState,useRef} from 'react'
+import {deriveRoofTakeoff} from '../../../packages/jobs/roof-takeoff.ts'
+import type {RoofTakeoff,TakeoffRevision,TakeoffSettings} from '../../../packages/jobs/roof-takeoff.ts'
+import type {RoofMeasurementRevision} from '../../../packages/jobs/roof-geometry.ts'
+import {listTakeoffs,saveTakeoff} from './job-store'
+const metres=(mm:number)=>(mm/1000).toFixed(2)+' m'
+function Layout({result}:{result:RoofTakeoff}){
+ const points=result.planes.flatMap(p=>p.sheets.flatMap(s=>s.polygon))
+ const minX=Math.min(...points.map(p=>p.x)),maxX=Math.max(...points.map(p=>p.x)),minY=Math.min(...points.map(p=>p.y)),maxY=Math.max(...points.map(p=>p.y))
+ const scale=Math.min(280/Math.max(1,maxX-minX),180/Math.max(1,maxY-minY))
+ const x=(v:number)=>160+(v-(minX+maxX)/2)*scale,y=(v:number)=>110-(v-(minY+maxY)/2)*scale
+ return <svg className="roof-drawing" viewBox="0 0 320 220" role="img" aria-label="Derived sheet layout">
+ {result.planes.flatMap(p=>p.sheets.map((s,i)=><polygon key={p.planeIndex+':'+i} points={s.polygon.map(v=>x(v.x)+','+y(v.y)).join(' ')} fill={i%2?'#28515b':'#3c7989'} stroke="#a0b8d0" strokeWidth=".7"/>))}
+ {result.edges.map((e,i)=><line key={i} x1={x(e.a.x)} y1={y(e.a.y)} x2={x(e.b.x)} y2={y(e.b.y)} stroke={e.kind==='valley'?'#9eb5d1':e.kind==='ridge'||e.kind==='hip'?'#fff':'#1fb6c9'} strokeDasharray={e.kind==='unknown'||e.kind==='transition'?'3 2':undefined} strokeWidth="1.3"/>)}
+ </svg>
+}
+export function AutomaticTakeoff({jobId,measurement,geometryDirty}:{jobId:string;measurement?:RoofMeasurementRevision;geometryDirty:boolean}){
+ const [history,setHistory]=useState<TakeoffRevision[]|null>(null),[cover,setCover]=useState(''),[allowance,setAllowance]=useState('50'),[lap,setLap]=useState('5')
+ const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
+ const running=useRef(false)
+ useEffect(()=>{
+  let active=true
+  listTakeoffs(jobId).then(rows=>{if(active){setHistory(rows);const last=rows.find(r=>r.measurementId===measurement?.id)??rows[0];if(last){setCover(String(last.settings.coverWidthMm));setAllowance(String(last.settings.blankAllowanceMm));setLap(String(last.settings.cappingAllowanceBasisPoints/100))}setMessage('')}},()=>{if(active)setError('Takeoff history could not be loaded.')})
+  return()=>{active=false}
+ },[jobId,measurement?.id])
+ const saved=history?.find(r=>r.measurementId===measurement?.id)
+ let result:RoofTakeoff|null=null,settings:TakeoffSettings|null=null,validation=''
+ if(measurement&&cover.trim()&&allowance.trim()&&lap.trim()){
+  try{
+   if(!/^\d+$/.test(cover.trim())||!/^\d+$/.test(allowance.trim())||!/^\d+(?:\.\d{1,2})?$/.test(lap.trim()))throw Error('Use whole millimetres and a percentage with at most two decimals.')
+   settings={coverWidthMm:Number(cover),blankAllowanceMm:Number(allowance),cappingAllowanceBasisPoints:Math.round(Number(lap)*100)}
+   result=deriveRoofTakeoff(measurement.planes??[{vertices:measurement.vertices,pitchCentidegrees:measurement.pitchCentidegrees}],settings)
+  }catch(cause){validation=cause instanceof Error?cause.message:'Takeoff unavailable.'}
+ }
+ const same=!!saved&&!!settings&&JSON.stringify(saved.settings)===JSON.stringify(settings)
+ async function save(){
+  if(!measurement||geometryDirty||!settings||!result||!history||running.current)return
+  running.current=true;setBusy(true);setError('');setMessage('')
+  try{const next=await saveTakeoff(jobId,measurement,history[0]?.revision??0,settings);setHistory([next,...history]);setMessage('Takeoff saved for measurement revision '+measurement.revision)}
+  catch(cause){setError(cause instanceof Error?cause.message:'Could not save takeoff.')}
+  finally{running.current=false;setBusy(false)}
+ }
+ return <details className="draft-takeoff"><summary>Automatic roof takeoff</summary>
+ <p>Derived from the latest saved roof geometry. Convex pitched planes only. Sheet lengths are conservative stock blanks covering each strip's full slope extent, rounded up to a whole mm, plus the explicit blank allowance. Not final cut dimensions or manufacturer-approved quantities.</p>
+ {!measurement?<p>Save a roof measurement first.</p>:<>
+ <p className="storage-status">Measurement revision {measurement.revision} · Draft only · Device storage</p>
+ {geometryDirty&&<p role="alert">Save or discard the roof edits before saving a new takeoff. The displayed result uses the last saved geometry.</p>}
+ {history?.length&&history[0]!.measurementId!==measurement.id?<p>Previous takeoff belongs to an older geometry revision. Recalculate before use.</p>:null}
+ <fieldset disabled={busy||history===null}>
+ <div className="field"><label htmlFor="auto-cover">Profile cover width (mm)</label><input id="auto-cover" inputMode="numeric" value={cover} onChange={e=>{setCover(e.target.value);setMessage('')}}/></div>
+ <div className="field"><label htmlFor="auto-allowance">Stock blank allowance (mm)</label><input id="auto-allowance" inputMode="numeric" value={allowance} onChange={e=>{setAllowance(e.target.value);setMessage('')}}/></div>
+ <div className="field"><label htmlFor="auto-lap">Ridge and hip capping allowance (%)</label><input id="auto-lap" inputMode="decimal" value={lap} onChange={e=>{setLap(e.target.value);setMessage('')}}/></div>
+ {validation&&<p role="alert">{validation}</p>}
+ {settings&&!validation&&!result&&<p>Complete pitch, fall direction and shared-datum elevations for every plane first.</p>}
+ {result&&<><Layout result={result}/><dl className="roof-results"><div><dt>Stock sheet count</dt><dd>{result.sheetCount} sheets</dd></div><div><dt>Total stock length</dt><dd>{metres(result.totalSheetLengthMm)}</dd></div><div><dt>Ridge/hip capping estimate</dt><dd>{metres(result.cappingEstimateMm)}</dd></div></dl>
+ <h3>Derived edge lengths</h3><dl>{Object.entries(result.edgeTotalsMm).map(([kind,length])=><div key={kind}><dt>{kind}</dt><dd>{metres(length)}</dd></div>)}</dl>
+ <p className="muted">Unknown and transition edges require operator classification. Eave length is geometric only; gutters, flashings, valley materials, fasteners, minimum pitch, laps and profile constraints are not inferred.</p>
+ <details><summary>Stock blank schedule</summary>{result.planes.map(p=><section key={p.planeIndex}><h4>Plane {p.planeIndex+1}</h4><ol>{p.sheets.map(s=><li key={s.number}>{s.lengthMm} mm</li>)}</ol></section>)}</details></>}
+ <button className="primary" type="button" disabled={!result||geometryDirty||same} onClick={()=>void save()}>Save takeoff draft</button></fieldset>
+ {saved&&<p>Saved takeoff revision {saved.revision} · measurement revision {saved.measurementRevision}</p>}
+ </>}
+ {message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}
+ </details>
+}

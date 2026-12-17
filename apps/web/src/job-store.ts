@@ -1,3 +1,5 @@
+import {deriveRoofTakeoff} from '../../../packages/jobs/roof-takeoff.ts'
+import type {TakeoffRevision,TakeoffSettings} from '../../../packages/jobs/roof-takeoff.ts'
 import {validateImageCalibration} from '../../../packages/jobs/image-trace.ts'
 import type {ImageEvidence} from '../../../packages/jobs/image-trace.ts'
 import type { Locator, PropertyLocationRevision } from '../../../packages/jobs/vicmap.ts'
@@ -10,7 +12,7 @@ import type { OutboxEntry, RecordedOutcome, Workspace } from '../../../packages/
 import type { CreateJobMutation, Customer, Job, JobRecord, Property, JobInput, UpdateJobMutation } from '../../../packages/jobs/jobs'
 
 const databaseName = 'sheet-set'
-const databaseVersion = 7
+const databaseVersion = 8
 const jobStores = ['customers', 'properties', 'jobs']
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -19,7 +21,7 @@ function openDatabase(): Promise<IDBDatabase> {
     let blocked = false
 
     request.onupgradeneeded = () => {
-      for (const store of [...jobStores, 'outbox', 'drafts', 'settings', 'syncMeta', 'roofMeasurements', 'propertyLocations', 'imageEvidence']) {
+      for (const store of [...jobStores, 'outbox', 'drafts', 'settings', 'syncMeta', 'roofMeasurements', 'propertyLocations', 'imageEvidence', 'takeoffs']) {
         if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store, { keyPath: 'id' })
       }
     }
@@ -312,5 +314,34 @@ export async function saveImageEvidence(record:ImageEvidence):Promise<void>{
   const completion=committed(tx),job=tx.objectStore('jobs').get(record.jobId)
   job.onsuccess=()=>{if(!job.result){tx.abort();return}tx.objectStore('imageEvidence').add(record)}
   await completion
+ }finally{db.close()}
+}
+
+export async function listTakeoffs(jobId:string):Promise<TakeoffRevision[]>{
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction('takeoffs','readonly'),req=tx.objectStore('takeoffs').getAll()
+  await committed(tx)
+  return (req.result as TakeoffRevision[]).filter(row=>row.jobId===jobId).sort((a,b)=>b.revision-a.revision)
+ }finally{db.close()}
+}
+export async function saveTakeoff(jobId:string,measurement:RoofMeasurementRevision,expectedRevision:number,settings:TakeoffSettings):Promise<TakeoffRevision>{
+ const result=deriveRoofTakeoff(measurement.planes??[{vertices:measurement.vertices,pitchCentidegrees:measurement.pitchCentidegrees}],settings)
+ if(!result||measurement.jobId!==jobId)throw Error('Complete saved roof geometry is required.')
+ const record:TakeoffRevision={id:crypto.randomUUID(),jobId,measurementId:measurement.id,measurementRevision:measurement.revision,revision:expectedRevision+1,createdAt:new Date().toISOString(),settings:{...settings},result,status:'draft',algorithm:'convex-strip-v1'}
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['jobs','roofMeasurements','takeoffs'],'readwrite',{durability:'strict'}),completion=committed(tx)
+  const job=tx.objectStore('jobs').get(jobId),roof=tx.objectStore('roofMeasurements').getAll(),takeoffs=tx.objectStore('takeoffs')
+  const history=takeoffs.getAll()
+  let conflict=false
+  history.onsuccess=()=>{
+   const latest=(roof.result as RoofMeasurementRevision[]).filter(r=>r.jobId===jobId).sort((a,b)=>b.revision-a.revision)[0]
+   const revision=(history.result as TakeoffRevision[]).filter(r=>r.jobId===jobId).reduce((n,r)=>Math.max(n,r.revision),0)
+   if(!job.result||latest?.id!==measurement.id||revision!==expectedRevision){conflict=true;tx.abort();return}
+   takeoffs.add(record)
+  }
+  try{await completion}catch(error){if(conflict)throw Error('Roof or takeoff revision changed. Reopen the job before saving.');throw error}
+  return record
  }finally{db.close()}
 }
