@@ -1,5 +1,6 @@
 import type { Locator, PropertyLocationRevision } from '../../../packages/jobs/vicmap.ts'
 import {measureRoof} from '../../../packages/jobs/roof-model.ts'
+import {buildRoof3d} from '../../../packages/jobs/roof-3d.ts'
 import type {RoofPlane} from '../../../packages/jobs/roof-model.ts'
 import type { RoofMeasurementRevision } from '../../../packages/jobs/roof-geometry.ts'
 import { sameWorkspace } from '../../../packages/jobs/sync.ts'
@@ -233,6 +234,7 @@ export async function listRoofMeasurements(jobId:string):Promise<RoofMeasurement
 }
 export async function saveRoofMeasurement(jobId:string,expectedRevision:number,planes:RoofPlane[]):Promise<RoofMeasurementRevision>{
   const roofTotals=measureRoof(planes)
+  buildRoof3d(planes,roofTotals)
   const first=planes[0]!
   const record:RoofMeasurementRevision={id:crypto.randomUUID(),jobId,revision:expectedRevision+1,createdAt:new Date().toISOString(),source:'manual-field',frame:'local-mm',status:'draft',vertices:first.vertices,pitchCentidegrees:first.pitchCentidegrees,measurement:roofTotals.measurements[0]!,planes,roofTotals}
   const db=await openDatabase()

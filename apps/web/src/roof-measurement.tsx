@@ -5,10 +5,13 @@ import {measureRoof} from '../../../packages/jobs/roof-model.ts'
 import type {RoofPlane,RoofTotals} from '../../../packages/jobs/roof-model.ts'
 import {listRoofMeasurements,saveRoofMeasurement} from './job-store'
 import {DraftTakeoff} from './draft-takeoff'
+import {buildRoof3d,parseFall,parseAnchor} from '../../../packages/jobs/roof-3d.ts'
+import type {Roof3d} from '../../../packages/jobs/roof-3d.ts'
+import {Roof3dPreview} from './roof-3d-preview'
 const fmt=(value:number)=> (value/1000000).toFixed(2)+' m²'
-type Input={vertices:string;pitch:string}
-const blank=():Input=>({vertices:'',pitch:''})
-const fromRow=(row?:RoofMeasurementRevision):Input[]=>row?(row.planes??[{vertices:row.vertices,pitchCentidegrees:row.pitchCentidegrees}]).map(p=>({vertices:p.vertices.map(v=>v.x+','+v.y).join('\n'),pitch:p.pitchCentidegrees===null?'':String(p.pitchCentidegrees/100)})):[blank()]
+type Input={vertices:string;pitch:string;fall:string;anchor:string}
+const blank=():Input=>({vertices:'',pitch:'',fall:'',anchor:''})
+const fromRow=(row?:RoofMeasurementRevision):Input[]=>row?(row.planes??[{vertices:row.vertices,pitchCentidegrees:row.pitchCentidegrees}]).map(p=>({vertices:p.vertices.map(v=>v.x+','+v.y).join('\n'),pitch:p.pitchCentidegrees===null?'':String(p.pitchCentidegrees/100),fall:p.fallAzimuthCentidegrees===undefined?'':String(p.fallAzimuthCentidegrees/100),anchor:p.anchorHeightMm===undefined?'':String(p.anchorHeightMm)})):[blank()]
 function Drawing({planes,totals,selected}:{planes:RoofPlane[];totals:RoofTotals;selected:number}){
  const vertices=planes.flatMap(p=>p.vertices)
  const minX=Math.min(...vertices.map(p=>p.x)),maxX=Math.max(...vertices.map(p=>p.x)),minY=Math.min(...vertices.map(p=>p.y)),maxY=Math.max(...vertices.map(p=>p.y))
@@ -35,10 +38,10 @@ export function RoofMeasurement({jobId,onDirty}:{jobId:string;onDirty:(dirty:boo
  },[jobId,attempt])
  useEffect(()=>{onDirty(dirty||busy);return()=>onDirty(false)},[dirty,busy,onDirty])
  useEffect(()=>{if(!dirty&&!busy)return;const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=''};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[dirty,busy])
- let planes:RoofPlane[]|null=null,result:RoofTotals|null=null,validation=''
+ let planes:RoofPlane[]|null=null,result:RoofTotals|null=null,model3d:Roof3d|null=null,validation=''
  if(inputs.some(p=>p.vertices.trim())){
-  try{planes=inputs.map((p,i)=>{try{return {vertices:parseVertices(p.vertices),pitchCentidegrees:parsePitch(p.pitch)}}catch(cause){throw Error('Plane '+(i+1)+': '+(cause instanceof Error?cause.message:'Invalid input'))}});result=measureRoof(planes)}
-  catch(cause){validation=cause instanceof Error?cause.message:'Invalid measurement.'}
+  try{planes=inputs.map((p,i)=>{try{return {vertices:parseVertices(p.vertices),pitchCentidegrees:parsePitch(p.pitch),fallAzimuthCentidegrees:parseFall(p.fall),anchorHeightMm:parseAnchor(p.anchor)}}catch(cause){throw Error('Plane '+(i+1)+': '+(cause instanceof Error?cause.message:'Invalid input'))}});result=measureRoof(planes);model3d=buildRoof3d(planes,result)}
+  catch(cause){result=null;model3d=null;validation=cause instanceof Error?cause.message:'Invalid measurement.'}
  }
  function change(patch:Partial<Input>){setInputs(rows=>rows.map((p,i)=>i===selected?{...p,...patch}:p));setMessage('')}
  async function save(){
@@ -57,8 +60,10 @@ export function RoofMeasurement({jobId,onDirty}:{jobId:string;onDirty:(dirty:boo
     <div className="actions plane-tabs">{inputs.map((_,i)=><button type="button" key={i} aria-pressed={selected===i} onClick={()=>setSelected(i)}>Plane {i+1}</button>)}<button type="button" disabled={inputs.length>=20} onClick={()=>{setSelected(inputs.length);setInputs([...inputs,blank()]);setMessage('')}}>Add roof plane</button>{inputs.length>1&&<button type="button" onClick={()=>{if(window.confirm('Remove this plane from the draft?')){setInputs(inputs.filter((_,i)=>i!==selected));setSelected(0);setMessage('')}}}>Remove selected plane</button>}</div>
     <div className="field"><label htmlFor="plane-vertices">Plane vertices (mm)</label><textarea id="plane-vertices" rows={6} placeholder={'0,0\n10000,0\n10000,5000\n0,5000'} value={current.vertices} onChange={e=>change({vertices:e.target.value})}/></div>
     <div className="field"><label htmlFor="plane-pitch">Pitch (degrees)</label><input id="plane-pitch" inputMode="decimal" placeholder="Unknown" value={current.pitch} onChange={e=>change({pitch:e.target.value})}/></div>
+    <details><summary>Optional 3D plane inputs</summary><p>Enter fall direction clockwise from local +Y (north = 0°, east = 90°), and the elevation of the first vertex relative to one shared roof datum. Supply both for every plane and known pitch to construct the 3D model.</p><div className="field"><label htmlFor="plane-fall">Fall direction (degrees)</label><input id="plane-fall" inputMode="decimal" value={current.fall} onChange={e=>change({fall:e.target.value})}/></div><div className="field"><label htmlFor="plane-anchor">First vertex elevation (mm)</label><input id="plane-anchor" inputMode="numeric" value={current.anchor} onChange={e=>change({anchor:e.target.value})}/></div></details>
     {validation&&<p role="alert">{validation}</p>}
     {result&&planes&&<><Drawing planes={planes} totals={result} selected={selected}/><dl className="roof-results"><div><dt>Projected plan area</dt><dd>{fmt(result.planAreaMm2)}</dd></div><div><dt>Sloped surface area</dt><dd>{result.surfaceAreaMm2===null?'Pitch required for all planes':fmt(result.surfaceAreaMm2)}</dd></div><div><dt>Exterior plan perimeter</dt><dd>{(result.exteriorPerimeterMm/1000).toFixed(3)} m</dd></div><div><dt>Shared plan edges</dt><dd>{(result.sharedEdgeLengthMm/1000).toFixed(3)} m</dd></div></dl><details><summary>Selected plane edge lengths</summary><ol>{result.measurements[selected]?.edgeLengthsMm.map((length,i)=><li key={i}>{length} mm</li>)}</ol></details></>}
+    {result&&(model3d?<Roof3dPreview model={model3d}/>:<p className="muted">3D preview requires known pitch, fall direction and first-vertex elevation for every plane.</p>)}
     <p role="status">{message||(dirty?'Unsaved measurement changes':'')}</p>{error&&<p role="alert">{error}</p>}
     <div className="actions"><button disabled={!dirty} onClick={()=>{restore(latest);setMessage('');setError('')}}>Discard measurement edits</button><button className="primary" disabled={!dirty||!result} onClick={()=>void save()}>Save measurement draft</button></div>
     {history.length>0&&<><h3>Measurement history</h3><ul>{history.map(row=><li key={row.id}>Revision {row.revision} · {fmt(row.roofTotals?.planAreaMm2??row.measurement.planAreaMm2)} plan area {row.id!==latest?.id&&<button onClick={()=>{if(!dirty||window.confirm('Replace unsaved edits with previous revision?')){restore(row);setMessage('Previous revision loaded for editing; save creates a new revision.')}}}>Restore revision {row.revision}</button>}</li>)}</ul></>}

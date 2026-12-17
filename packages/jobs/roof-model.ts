@@ -1,6 +1,6 @@
 import {measurePlane} from './roof-geometry.ts'
 import type {PointMm,PlaneMeasurement} from './roof-geometry.ts'
-export type RoofPlane={vertices:PointMm[];pitchCentidegrees:number|null}
+export type RoofPlane={vertices:PointMm[];pitchCentidegrees:number|null;fallAzimuthCentidegrees?:number;anchorHeightMm?:number}
 export type RoofEdge={a:PointMm;b:PointMm;lengthMm:number;planes:number[]}
 export type RoofTotals={planAreaMm2:number;surfaceAreaMm2:number|null;exteriorPerimeterMm:number;sharedEdgeLengthMm:number;edges:RoofEdge[];measurements:PlaneMeasurement[]}
 const key=(p:PointMm)=>p.x+','+p.y
@@ -43,7 +43,8 @@ export function measureRoof(planes:readonly RoofPlane[]):RoofTotals{
      if(interior(a,c,d)||interior(b,c,d)||interior(c,a,b)||interior(d,a,b))throw Error('Shared boundaries must use matching vertices; split the longer edge first.')
     }
    }
-   if(p.some(v=>inside(v,q))||q.some(v=>inside(v,p)))throw Error('Roof planes overlap.')
+   const midpointInside=(a:PointMm[],b:PointMm[])=>a.some((v,k)=>{const w=a[(k+1)%a.length]!;return inside({x:(v.x+w.x)/2,y:(v.y+w.y)/2},b)})
+   if(p.some(v=>inside(v,q))||q.some(v=>inside(v,p))||midpointInside(p,q)||midpointInside(q,p))throw Error('Roof planes overlap.')
   }
   for(let u=0;u<p.length;u++){
    const a=p[u]!,b=p[(u+1)%p.length]!
