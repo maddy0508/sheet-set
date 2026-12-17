@@ -152,3 +152,8 @@ h1[tabindex="-1"]:focus { outline: none; }
 .plane-tabs { flex-wrap: wrap; justify-content: flex-start; margin-bottom: 16px; }
 .plane-tabs button[aria-pressed=true] { border-color: var(--focus); background: var(--primary); }
 .draft-takeoff { margin-top: 24px; border-top: 1px solid var(--border); padding-top: 12px; }
+
+.image-trace { margin-block: 16px; padding: 12px; border: 1px solid var(--border); border-radius: 6px; }
+.image-trace .check-field { display:flex; align-items:flex-start; gap:8px; margin:12px 0; text-transform:none; }
+.image-trace .check-field input { width:18px; height:18px; flex-shrink:0; margin:0; }
+.image-trace .trace-canvas { max-height:500px; touch-action:manipulation; }

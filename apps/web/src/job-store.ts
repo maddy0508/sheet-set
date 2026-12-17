@@ -1,3 +1,5 @@
+import {validateImageCalibration} from '../../../packages/jobs/image-trace.ts'
+import type {ImageEvidence} from '../../../packages/jobs/image-trace.ts'
 import type { Locator, PropertyLocationRevision } from '../../../packages/jobs/vicmap.ts'
 import {measureRoof} from '../../../packages/jobs/roof-model.ts'
 import {buildRoof3d} from '../../../packages/jobs/roof-3d.ts'
@@ -8,7 +10,7 @@ import type { OutboxEntry, RecordedOutcome, Workspace } from '../../../packages/
 import type { CreateJobMutation, Customer, Job, JobRecord, Property, JobInput, UpdateJobMutation } from '../../../packages/jobs/jobs'
 
 const databaseName = 'sheet-set'
-const databaseVersion = 6
+const databaseVersion = 7
 const jobStores = ['customers', 'properties', 'jobs']
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -17,7 +19,7 @@ function openDatabase(): Promise<IDBDatabase> {
     let blocked = false
 
     request.onupgradeneeded = () => {
-      for (const store of [...jobStores, 'outbox', 'drafts', 'settings', 'syncMeta', 'roofMeasurements', 'propertyLocations']) {
+      for (const store of [...jobStores, 'outbox', 'drafts', 'settings', 'syncMeta', 'roofMeasurements', 'propertyLocations', 'imageEvidence']) {
         if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store, { keyPath: 'id' })
       }
     }
@@ -232,22 +234,23 @@ export async function listRoofMeasurements(jobId:string):Promise<RoofMeasurement
     return (request.result as RoofMeasurementRevision[]).filter(row=>row.jobId===jobId).sort((a,b)=>b.revision-a.revision)
   }finally{db.close()}
 }
-export async function saveRoofMeasurement(jobId:string,expectedRevision:number,planes:RoofPlane[]):Promise<RoofMeasurementRevision>{
+export async function saveRoofMeasurement(jobId:string,expectedRevision:number,planes:RoofPlane[],imageEvidenceId?:string):Promise<RoofMeasurementRevision>{
   const roofTotals=measureRoof(planes)
   buildRoof3d(planes,roofTotals)
   const first=planes[0]!
-  const record:RoofMeasurementRevision={id:crypto.randomUUID(),jobId,revision:expectedRevision+1,createdAt:new Date().toISOString(),source:'manual-field',frame:'local-mm',status:'draft',vertices:first.vertices,pitchCentidegrees:first.pitchCentidegrees,measurement:roofTotals.measurements[0]!,planes,roofTotals}
+  const record:RoofMeasurementRevision={id:crypto.randomUUID(),jobId,revision:expectedRevision+1,createdAt:new Date().toISOString(),source:imageEvidenceId?'calibrated-image':'manual-field',imageEvidenceId,frame:'local-mm',status:'draft',vertices:first.vertices,pitchCentidegrees:first.pitchCentidegrees,measurement:roofTotals.measurements[0]!,planes,roofTotals}
   const db=await openDatabase()
   try{
-    const tx=db.transaction(['jobs','roofMeasurements'],'readwrite',{durability:'strict'})
+    const tx=db.transaction(['jobs','roofMeasurements','imageEvidence'],'readwrite',{durability:'strict'})
     const completion=committed(tx)
     const job=tx.objectStore('jobs').get(jobId)
     const measurements=tx.objectStore('roofMeasurements')
+    const evidence=imageEvidenceId?tx.objectStore('imageEvidence').get(imageEvidenceId):undefined
     const history=measurements.getAll()
     let conflict=false
     history.onsuccess=()=>{
       const latest=(history.result as RoofMeasurementRevision[]).filter(row=>row.jobId===jobId).reduce((n,row)=>Math.max(n,row.revision),0)
-      if(!job.result||latest!==expectedRevision){conflict=true;tx.abort();return}
+      if(!job.result||latest!==expectedRevision||(imageEvidenceId&&evidence?.result?.jobId!==jobId)){conflict=true;tx.abort();return}
       measurements.add(record)
     }
     try{await completion}catch(error){if(conflict)throw Error('Job or measurement revision changed. Reopen the job before saving.');throw error}
@@ -288,5 +291,26 @@ export async function savePropertyLocation(jobId:string,jobAddress:string,expect
   }
   try{await completion}catch(error){if(conflict)throw Error('Job address or location revision changed. Reopen the workspace.');throw error}
   return record
+ }finally{db.close()}
+}
+
+export async function listImageEvidence(jobId:string):Promise<ImageEvidence[]>{
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction('imageEvidence','readonly')
+  const request=tx.objectStore('imageEvidence').getAll()
+  await committed(tx)
+  return (request.result as ImageEvidence[]).filter(row=>row.jobId===jobId).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))
+ }finally{db.close()}
+}
+export async function saveImageEvidence(record:ImageEvidence):Promise<void>{
+ validateImageCalibration(record)
+ if(!record.blob.size||record.blob.size>10000000||!['image/png','image/jpeg','image/webp'].includes(record.blob.type)||! /^[0-9a-f]{64}$/.test(record.sha256))throw Error('Invalid local image evidence.')
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['jobs','imageEvidence'],'readwrite',{durability:'strict'})
+  const completion=committed(tx),job=tx.objectStore('jobs').get(record.jobId)
+  job.onsuccess=()=>{if(!job.result){tx.abort();return}tx.objectStore('imageEvidence').add(record)}
+  await completion
  }finally{db.close()}
 }
