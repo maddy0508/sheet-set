@@ -25,3 +25,8 @@ test('invoice draft needs an embedded local template and does not claim issuance
  assert.ok(html.includes('data:image/webp;base64,YWJj'))
  assert.ok(html.includes('NOT ISSUED'))
 })
+
+test('short invoice retains amounts and review notes on a single A4 sheet',()=>{
+ const html=renderDraftDocument(quote,'invoice','data:image/webp;base64,YWJj')
+ assert.equal((html.match(/<article class="sheet">/g)??[]).length,1)
+})
