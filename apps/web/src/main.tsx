@@ -121,7 +121,7 @@ function App() {
                     onChange={(event) => setQuery(event.target.value)}
                   />
                 </div>
-                <div className="filters"><label>Status <select value={statusFilter} onChange={e => {const value = e.target.value as JobStatus | 'all'; setStatusFilter(value); if(value === 'archived') setShowArchived(true)}}><option value="all">All statuses</option>{statuses.map(status => <option key={status} value={status}>{statusLabel(status)}</option>)}</select></label><label>Sort <select value={sort} onChange={e => setSort(e.target.value as typeof sort)}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="address">Address</option></select></label></div>
+                <div className="filters"><label>Status <select aria-label="Status" value={statusFilter} onChange={e => {const value = e.target.value as JobStatus | 'all'; setStatusFilter(value); if(value === 'archived') setShowArchived(true)}}><option value="all">All statuses</option>{statuses.map(status => <option key={status} value={status}>{statusLabel(status)}</option>)}</select></label><label>Sort <select aria-label="Sort" value={sort} onChange={e => setSort(e.target.value as typeof sort)}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="address">Address</option></select></label></div>
                 <label><input type="checkbox" checked={showArchived} onChange={event => {setShowArchived(event.target.checked); if(!event.target.checked && statusFilter === 'archived') setStatusFilter('all')}} /> Include archived jobs</label>
                 {rows.length === 0 ? (
                   <p className="empty" role="status">No jobs yet</p>
