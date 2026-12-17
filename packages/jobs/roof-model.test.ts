@@ -52,3 +52,8 @@ test('capping sums explicitly measured true lengths then applies explicit allowa
  assert.throws(()=>cappingLength([],500))
  assert.throws(()=>cappingLength([0],500))
 })
+
+test('contained polygon with all vertices on the parent boundary is rejected',()=>{
+ const outer=[{x:0,y:0},{x:2000,y:0},{x:3000,y:1000},{x:2000,y:2000},{x:0,y:2000},{x:-1000,y:1000}]
+ assert.throws(()=>measureRoof([plane(outer),plane([outer[0]!,outer[2]!,outer[4]!])]))
+})
