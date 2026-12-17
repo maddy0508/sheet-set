@@ -91,3 +91,18 @@ end $$;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
 do $$ begin begin perform public.read_shared_records(); raise exception 'FAIL: nonoperator shared read'; exception when insufficient_privilege then null; end; end $$;
 reset role;
+
+select pg_temp.assert_true(not has_function_privilege('anon','public.read_capture_histories()','EXECUTE'),'anonymous capture denied');
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+do $$ declare a jsonb:='{"kind":"location","jobId":"40000000-0000-4000-8000-000000000001","rows":[{"id":"50000000-0000-4000-8000-000000000001","jobId":"40000000-0000-4000-8000-000000000001","revision":1,"source":"manual-locator","crs":"EPSG:4326","longitude":144.28,"latitude":-36.76}]}'; b jsonb; begin
+ b:=jsonb_set(a,'{rows}',(a->'rows')||jsonb_build_array(jsonb_set(jsonb_set(a#>'{rows,0}','{revision}','2'),'{id}','"50000000-0000-4000-8000-000000000002"')));
+ perform pg_temp.assert_true(public.put_capture_history(a,null)->>'status'='applied','first capture');
+ perform pg_temp.assert_true(public.put_capture_history(a,null)->>'status'='applied','capture retry');
+ perform pg_temp.assert_true(public.put_capture_history(b,a)->>'status'='applied','append capture');
+ perform pg_temp.assert_true(public.put_capture_history(a,b)->>'status'='conflict','no truncation');
+ perform pg_temp.assert_true(public.read_capture_histories()->0=b,'preserved full history');
+end $$;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+do $$ begin begin perform public.read_capture_histories(); raise exception 'FAIL: nonoperator capture'; exception when insufficient_privilege then null; end; end $$;
+reset role;

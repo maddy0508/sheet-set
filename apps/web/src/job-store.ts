@@ -1,3 +1,5 @@
+import {captureEqual,captureKey,parseCaptureHistory} from '../../../packages/jobs/capture-history.ts'
+import type {CaptureHistory} from '../../../packages/jobs/capture-history.ts'
 import {parseSharedRecord,recordEqual,recordKey} from '../../../packages/jobs/shared-records.ts'
 import type {SharedRecord} from '../../../packages/jobs/shared-records.ts'
 import {verifyInvoiceBackground,invoiceTemplateSha256} from '../../../packages/jobs/commercial-document.ts'
@@ -491,6 +493,48 @@ export async function applySharedLocal(workspace:Workspace,expected:SharedRecord
     if(pull)store.put(remote.value)
     const rows=((bases.result?.rows??[]) as SharedRecord[]).filter(r=>recordKey(r)!==recordKey(remote))
     meta.put({id:'shared-baselines',rows:[...rows,remote]});applied=true
+   }catch{tx.abort()}
+  }
+  await done;return applied
+ }finally{db.close()}
+}
+
+export async function readCaptureLocal(workspace:Workspace):Promise<{rows:CaptureHistory[];blocked:string[];jobs:string[]}>{
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['roofMeasurements','propertyLocations','jobs','outbox','syncMeta'],'readonly'),roofs=tx.objectStore('roofMeasurements').getAll(),locations=tx.objectStore('propertyLocations').getAll(),jobs=tx.objectStore('jobs').getAll(),outbox=tx.objectStore('outbox').getAll(),binding=tx.objectStore('syncMeta').get('workspace')
+  await committed(tx)
+  if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
+  const pending=new Set((outbox.result as OutboxEntry[]).filter(e=>e.state!=='applied').map(e=>e.mutation.job.id)),rows:CaptureHistory[]=[],blocked:string[]=[]
+  const jobIds=(jobs.result as Job[]).map(j=>j.id)
+  for(const jobId of jobIds)for(const [kind,records] of [['roof',roofs.result],['location',locations.result]] as const){
+   const group=(records as (RoofMeasurementRevision|PropertyLocationRevision)[]).filter(r=>r.jobId===jobId).sort((a,b)=>a.revision-b.revision)
+   if(pending.has(jobId)){blocked.push(kind+':'+jobId);continue}
+   if(!group.length)continue
+   try{rows.push(parseCaptureHistory({kind,jobId,rows:group}))}catch{blocked.push(kind+':'+jobId)}
+  }
+  return {rows,blocked,jobs:jobIds}
+ }finally{db.close()}
+}
+export async function appendCaptureLocal(workspace:Workspace,expected:CaptureHistory|null,remote:CaptureHistory):Promise<boolean>{
+ const db=await openDatabase()
+ try{
+  const name=remote.kind==='roof'?'roofMeasurements':'propertyLocations'
+  const tx=db.transaction([name,'jobs','outbox','syncMeta'],'readwrite',{durability:'strict'}),done=committed(tx),store=tx.objectStore(name),binding=tx.objectStore('syncMeta').get('workspace'),job=tx.objectStore('jobs').get(remote.jobId),outbox=tx.objectStore('outbox').getAll(),all=store.getAll()
+  let applied=false
+  all.onsuccess=()=>{
+   try{
+    if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
+    if(!job.result||(outbox.result as OutboxEntry[]).some(e=>e.state!=='applied'&&e.mutation.job.id===remote.jobId))return
+    const rows=(all.result as (RoofMeasurementRevision|PropertyLocationRevision)[]).filter(r=>r.jobId===remote.jobId).sort((a,b)=>a.revision-b.revision)
+    let local:CaptureHistory|null=null
+    try{if(rows.length)local=parseCaptureHistory({kind:remote.kind,jobId:remote.jobId,rows})}catch{return}
+    if(!captureEqual(local,expected))return
+    const ids=new Set((all.result as (RoofMeasurementRevision|PropertyLocationRevision)[]).map(r=>r.id))
+    const additions=remote.rows.slice(rows.length)
+    if(additions.some(r=>ids.has(r.id)))return
+    for(const r of additions)store.add(r)
+    applied=true
    }catch{tx.abort()}
   }
   await done;return applied

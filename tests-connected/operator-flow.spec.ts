@@ -1,3 +1,4 @@
+import {measureRoof} from '../packages/jobs/roof-model.ts'
 import {expect,test} from '@playwright/test'
 const origin='https://sxilbcwzcfjodulqcury.supabase.co'
 const owner='00000000-0000-4000-8000-000000000001'
@@ -7,6 +8,9 @@ test('connected build gates records, binds the verified owner and transfers only
  let account=owner
  const shared:any[]=[{kind:'business',id:'business',value:{id:'business',revision:1,details:{businessName:'Server roofing fixture',abn:'',address:'',email:'',phone:'',paymentDetails:'',invoiceTerms:''}}}]
  const remote={job:{id:'40000000-0000-4000-8000-000000000009',customerId:'20000000-0000-4000-8000-000000000009',propertyId:'30000000-0000-4000-8000-000000000009',revision:2,status:'active',notes:'',createdAt:'2026-12-17T00:00:00Z',activity:[]},customer:{id:'20000000-0000-4000-8000-000000000009',name:'Remote fixture'},property:{id:'30000000-0000-4000-8000-000000000009',address:'9 Remote Road'}}
+ const plane={vertices:[{x:0,y:0},{x:10000,y:0},{x:10000,y:5000},{x:0,y:5000}],pitchCentidegrees:3000}
+ const totals=measureRoof([plane])
+ const capture=[{kind:'roof',jobId:remote.job.id,rows:[{id:'50000000-0000-4000-8000-000000000009',jobId:remote.job.id,revision:1,createdAt:'2026-12-17T00:00:00Z',source:'manual-field',frame:'local-mm',status:'draft',vertices:plane.vertices,pitchCentidegrees:plane.pitchCentidegrees,measurement:totals.measurements[0],planes:[plane],roofTotals:totals}]}]
  const headers={'access-control-allow-origin':'*','access-control-allow-headers':'apikey,authorization,content-type','access-control-allow-methods':'POST,OPTIONS'}
  await page.route(origin+'/**',async route=>{
   const request=route.request(),url=new URL(request.url())
@@ -17,6 +21,7 @@ test('connected build gates records, binds the verified owner and transfers only
   if(url.pathname==='/rest/v1/rpc/read_job_snapshot'){await route.fulfill({headers,json:[remote,...mutations.map(m=>({job:{...m.job,revision:m.job.revision??0,activity:m.job.activity??[]},customer:m.customer,property:m.property}))]});return}
   if(url.pathname==='/rest/v1/rpc/read_shared_records'){await route.fulfill({headers,json:shared});return}
   if(url.pathname==='/rest/v1/rpc/put_shared_record'){const {p_record,p_expected}=request.postDataJSON();const i=shared.findIndex(r=>r.id===p_record.id&&r.kind===p_record.kind);if(i>=0&&JSON.stringify(shared[i])!==JSON.stringify(p_expected)){await route.fulfill({headers,json:{status:'conflict'}});return}if(i>=0)shared[i]=p_record;else shared.push(p_record);await route.fulfill({headers,json:{status:'applied',record:p_record}});return}
+  if(url.pathname==='/rest/v1/rpc/read_capture_histories'){await route.fulfill({headers,json:capture});return}
   if(url.pathname==='/auth/v1/logout'){await route.fulfill({status:204,headers});return}
   await route.fulfill({status:404,headers})
  })
@@ -75,4 +80,8 @@ test('connected build gates records, binds the verified owner and transfers only
  await page.getByRole('button',{name:'Sync jobs',exact:true}).click()
  await expect(page.getByText(/Job sync complete/)).toBeVisible()
  expect(shared[0].value.details.businessName).toBe('Updated roofing fixture')
+ await page.getByRole('button',{name:'Dashboard',exact:true}).click()
+ await page.getByRole('button',{name:/9 Remote Road/}).click()
+ await expect(page.getByLabel('Pitch (degrees)',{exact:true})).toHaveValue('30')
+ await expect(page.getByText('50.00 m²',{exact:true})).toBeVisible()
 })
