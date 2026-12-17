@@ -1,9 +1,11 @@
+import { measurePlane } from '../../../packages/jobs/roof-geometry.ts'
+import type { PointMm, RoofMeasurementRevision } from '../../../packages/jobs/roof-geometry.ts'
 import { sameWorkspace } from '../../../packages/jobs/sync.ts'
 import type { OutboxEntry, RecordedOutcome, Workspace } from '../../../packages/jobs/sync.ts'
 import type { CreateJobMutation, Customer, Job, JobRecord, Property, JobInput, UpdateJobMutation } from '../../../packages/jobs/jobs'
 
 const databaseName = 'sheet-set'
-const databaseVersion = 4
+const databaseVersion = 5
 const jobStores = ['customers', 'properties', 'jobs']
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -12,7 +14,7 @@ function openDatabase(): Promise<IDBDatabase> {
     let blocked = false
 
     request.onupgradeneeded = () => {
-      for (const store of [...jobStores, 'outbox', 'drafts', 'settings', 'syncMeta']) {
+      for (const store of [...jobStores, 'outbox', 'drafts', 'settings', 'syncMeta', 'roofMeasurements']) {
         if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store, { keyPath: 'id' })
       }
     }
@@ -216,4 +218,34 @@ export async function recordOutboxOutcome(workspace:Workspace,id:string,outcome:
     }
     try{await completion}catch(error){if(conflict)throw Error('Outbox state changed; reload before retrying.');throw error}
   } finally{db.close()}
+}
+
+export async function listRoofMeasurements(jobId:string):Promise<RoofMeasurementRevision[]>{
+  const db=await openDatabase()
+  try{
+    const tx=db.transaction('roofMeasurements','readonly')
+    const request=tx.objectStore('roofMeasurements').getAll()
+    await committed(tx)
+    return (request.result as RoofMeasurementRevision[]).filter(row=>row.jobId===jobId).sort((a,b)=>b.revision-a.revision)
+  }finally{db.close()}
+}
+export async function saveRoofMeasurement(jobId:string,expectedRevision:number,vertices:PointMm[],pitchCentidegrees:number|null):Promise<RoofMeasurementRevision>{
+  const measurement=measurePlane(vertices,pitchCentidegrees)
+  const record:RoofMeasurementRevision={id:crypto.randomUUID(),jobId,revision:expectedRevision+1,createdAt:new Date().toISOString(),source:'manual-field',frame:'local-mm',status:'draft',vertices,pitchCentidegrees,measurement}
+  const db=await openDatabase()
+  try{
+    const tx=db.transaction(['jobs','roofMeasurements'],'readwrite',{durability:'strict'})
+    const completion=committed(tx)
+    const job=tx.objectStore('jobs').get(jobId)
+    const measurements=tx.objectStore('roofMeasurements')
+    const history=measurements.getAll()
+    let conflict=false
+    history.onsuccess=()=>{
+      const latest=(history.result as RoofMeasurementRevision[]).filter(row=>row.jobId===jobId).reduce((n,row)=>Math.max(n,row.revision),0)
+      if(!job.result||latest!==expectedRevision){conflict=true;tx.abort();return}
+      measurements.add(record)
+    }
+    try{await completion}catch(error){if(conflict)throw Error('Job or measurement revision changed. Reopen the job before saving.');throw error}
+    return record
+  }finally{db.close()}
 }

@@ -6,6 +6,7 @@ import { prepareJob, searchJobs, prepareJobUpdate, duplicateCandidates } from '.
 import type { JobErrors, JobInput, JobRecord, JobStatus } from '../../../packages/jobs/jobs'
 import { listJobs, saveJob, readDraft, writeDraft, updateJob, readOutbox } from './job-store'
 import { Settings } from './settings'
+import { RoofMeasurement } from './roof-measurement'
 import { AppAccess } from './app-access'
 import type { ConnectedControls } from './app-access'
 import { useConnection } from './offline'
@@ -21,6 +22,7 @@ type Records = { state: 'loading' | 'error' } | { state: 'ready'; rows: JobRecor
 
 function App({connected}:{connected?:ConnectedControls}) {
   const [settingsDirty, setSettingsDirty] = useState(false)
+  const [measurementDirty,setMeasurementDirty]=useState(false)
   const connection = useConnection()
   const [draft, setDraft] = useState<JobInput | null>(null)
   const [screen, setScreen] = useState<Screen>({ name: 'dashboard' })
@@ -63,6 +65,7 @@ function App({connected}:{connected?:ConnectedControls}) {
   }
 
   function returnToJobs() {
+    if(measurementDirty&&!window.confirm('Discard unsaved measurement changes?'))return
     setScreen({ name: 'jobs' })
   }
 
@@ -196,6 +199,7 @@ function App({connected}:{connected?:ConnectedControls}) {
                 )}
               </dl>
             </div>
+            <RoofMeasurement key={screen.record.job.id} jobId={screen.record.job.id} onDirty={setMeasurementDirty} />
             <JobEditor key={screen.record.job.id + ':' + (screen.record.job.revision ?? 0)} record={screen.record} rows={rows} onSaved={record => jobSaved(record, false)} />
           </>
         )}

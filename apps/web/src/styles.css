@@ -129,3 +129,12 @@ h1[tabindex="-1"]:focus { outline: none; }
 @media (max-width: 819px) { .connection { margin-left: 0; flex: 1 1 100%; } .topbar nav button { min-width: 0; padding-inline: 6px; font-size: 12px; } }
 .settings-panel h2 { margin-top: 0; }
 .settings-panel form { margin-top: 24px; }
+
+.roof-measurement { margin-block: 16px; }
+.roof-measurement h2 { margin-top: 0; }
+.roof-measurement textarea { font-family: ui-monospace, monospace; text-transform: none; }
+.roof-drawing { width: 100%; max-height: 320px; margin-top: 16px; background: #102028; border: 1px solid var(--border); border-radius: 6px; }
+.roof-results { display: grid; grid-template-columns: repeat(auto-fit,minmax(120px,1fr)); gap: 16px; }
+.roof-results div + div { margin-top: 0; }
+.roof-results dd { font-size: 20px; font-weight: 700; }
+.roof-measurement summary { margin-top: 16px; cursor: pointer; }
