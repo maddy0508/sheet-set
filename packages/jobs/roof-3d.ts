@@ -15,7 +15,7 @@ export function buildRoof3d(planes:readonly RoofPlane[],totals:RoofTotals=measur
   const theta=p.fallAzimuthCentidegrees!*Math.PI/18000
   const slope=Math.tan(p.pitchCentidegrees!*Math.PI/18000),anchor=p.vertices[0]!
   return p.vertices.map(v=>{
-   const z=Math.round(p.anchorHeightMm!-((v.x-anchor.x)*Math.sin(theta)+(v.y-anchor.y)*Math.cos(theta))*slope)
+   const z=Math.round(p.anchorHeightMm!-((v.x-anchor.x)*Math.sin(theta)+(v.y-anchor.y)*Math.cos(theta))*slope)||0
    if(!Number.isSafeInteger(z)||Math.abs(z)>1000000)throw Error('Derived elevation outside supported range.')
    const previous=vertices.get(key(v))
    if(previous){if(Math.abs(z-previous.z)>1)throw Error('Shared vertex elevations disagree; check fall directions and anchor heights.');return previous}
