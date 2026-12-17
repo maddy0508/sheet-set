@@ -157,3 +157,31 @@ h1[tabindex="-1"]:focus { outline: none; }
 .image-trace .check-field { display:flex; align-items:flex-start; gap:8px; margin:12px 0; text-transform:none; }
 .image-trace .check-field input { width:18px; height:18px; flex-shrink:0; margin:0; }
 .image-trace .trace-canvas { max-height:500px; touch-action:manipulation; }
+
+/* Dark petroleum steel: locally bundled architectural linework and fine satin grain. */
+:root{--ground:#061820;--surface-low:#0b222b;--surface:#102832;--card:#17333e;--elevated:#234451;--primary:#15515f;--accent:#397d89;--border:#385b68;--muted:#b0c8d3;--focus:#38b4c0;--metal:#76929f}
+body{background:radial-gradient(ellipse at 72% 70%,rgba(14,92,105,.26),transparent 53%),linear-gradient(153deg,#071b24 0%,#06141e 43%,#092630 78%,#071921 100%);background-attachment:fixed}
+body::before{background:url('/assets/architectural-grid.svg') center bottom/auto max(100vh,720px) repeat-x;opacity:.47;mask-image:linear-gradient(to bottom,rgba(0,0,0,.4),#000 35%,#000);z-index:0}
+.topbar{background:repeating-linear-gradient(0deg,rgba(211,232,235,.025) 0px,rgba(211,232,235,.025) 1px,transparent 1px,transparent 3px),linear-gradient(115deg,#163641 0%,#0d2731 32%,#15323c 57%,#0b222d 100%);border-bottom:1px solid #42949e;box-shadow:inset 0 1px 0 #47636c,0 4px 18px #0005}
+.topbar-inner{min-height:92px}
+.topbar nav button{color:#cde0e6}
+.topbar nav button[aria-current="page"],.primary{background:repeating-linear-gradient(0deg,#ffffff05 0 1px,transparent 1px 3px),linear-gradient(165deg,#427d87 0%,#225663 38%,#16434f 74%,#245361 100%);border-color:#51828e;box-shadow:inset 0 1px 0 #98bec64d,inset 0 -1px 0 #061923,0 3px 8px #0003;color:#f1f9fa}
+button:not(.job-row):not(.metric):not(.primary){background-image:repeating-linear-gradient(0deg,#dbe7ec05 0 1px,transparent 1px 3px),linear-gradient(160deg,#294750,#142d38 48%,#102630);box-shadow:inset 0 1px 0 #b6ccd41f}
+.topbar nav button:not([aria-current]){background:transparent;box-shadow:none;border-color:transparent}
+.topbar nav button[aria-current="page"]{background:repeating-linear-gradient(0deg,#ffffff06 0 1px,transparent 1px 3px),linear-gradient(160deg,#36717b,#174650);border-color:#4c838e;box-shadow:inset 0 1px 0 #c1d6dc33}
+.panel{background:linear-gradient(143deg,rgba(24,54,65,.94),rgba(8,27,38,.91) 48%,rgba(13,35,45,.92));border:1px solid #3a5968;box-shadow:inset 0 1px 0 #bbd6dd12,0 4px 14px #0002}
+.metric{background:repeating-linear-gradient(0deg,#d9eff305 0 1px,transparent 1px 3px),linear-gradient(147deg,#264c57,#153440 40%,#0c2530);border-top-color:#527d87}
+.panel-title{background:linear-gradient(100deg,#28465380,#19333d30);color:#edf5f7}
+input,textarea,select{background:linear-gradient(150deg,#0a202b,#132e38);border-color:#41616d;box-shadow:inset 0 1px 3px #0004}
+input::placeholder{color:#9eb7c4}
+h1,h2{color:#edf5f7;text-shadow:0 1px 1px #0004}
+.sync-panel{max-width:none;display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap;padding:10px 14px;margin-bottom:22px;background:linear-gradient(115deg,#1d3b46e8,#102b35de);border-color:#385a65}
+.sync-panel>p{margin:0;font-size:12px;flex:1 1 190px}
+.sync-panel>.actions{margin:0;gap:8px}
+.sync-panel button{font-size:11px;min-height:44px;padding:8px 12px}
+.sync-panel>p[role=status]{flex-basis:100%;font-weight:500;color:var(--muted)}
+.auth-shell{display:flex;justify-content:center;align-items:flex-start;padding-top:clamp(24px,8vh,92px)}
+.auth-shell>.panel{width:min(100%,520px)}
+.auth-shell .brand-logo{margin-bottom:20px}
+@media(min-width:820px){.topbar nav{background:linear-gradient(145deg,#13313cdd,#09202be0 60%,#112c35cc);border-right:1px solid #385a65;height:calc(100vh - 92px)}}
+@media(max-width:819px){.topbar-inner{padding:10px 16px;gap:8px}.topbar .brand-logo{width:116px;height:56px}.topbar nav{gap:4px}.topbar nav button{letter-spacing:.035em}.connection{font-size:10px}.sync-panel{margin-bottom:16px}.sync-panel>p{flex-basis:100%}.sync-panel>.actions{width:100%;justify-content:flex-end}main{padding-top:16px}}
