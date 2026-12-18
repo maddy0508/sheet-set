@@ -1,8 +1,8 @@
 import {useEffect,useRef,useState} from 'react'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import {manualLocator,searchVicmapWithRetry} from '../../../packages/jobs/vicmap.ts'
-import type {AddressCandidate,Locator,PropertyLocationRevision} from '../../../packages/jobs/vicmap.ts'
+import {manualLocator,searchAddress,GNAF_ATTRIBUTION,GNAF_MAIL_RESTRICTION} from '../../../packages/jobs/address-search.ts'
+import type {AddressCandidate,Locator,PropertyLocationRevision} from '../../../packages/jobs/address-search.ts'
 import type {JobRecord} from '../../../packages/jobs/jobs'
 import {listPropertyLocations,savePropertyLocation} from './job-store'
 
@@ -78,10 +78,11 @@ export function MapsWorkspace({rows,initialJobId,online,onDirty,onOpenJob,onNewJ
   if(changed&&!window.confirm('Discard unconfirmed property location and search again?'))return
   const gen=generation.current
   setBusy(true);setError('');setMessage('');setResults(null);setTruncated(false);setCandidate(null)
-  try{const found=await searchVicmapWithRetry(query);if(generation.current===gen){setResults(found.candidates);setTruncated(found.truncated)}}catch(cause){if(generation.current===gen)setError(cause instanceof Error?cause.message:'Address search unavailable.')}finally{if(generation.current===gen)setBusy(false)}
+  try{const found=await searchAddress(query);if(generation.current===gen){setResults(found.candidates);setTruncated(found.truncated)}}catch(cause){if(generation.current===gen)setError(cause instanceof Error?cause.message:'Address search unavailable.')}finally{if(generation.current===gen)setBusy(false)}
  }
  async function confirm(){
   if(!job||!candidate||history===null||busy)return
+  if(candidate.source==='gnaf-address'&&candidate.qualityCode==='review'&&!window.confirm('This search result is approximate. Have you checked that the selected address and point match the job?'))return
   const gen=generation.current
   setBusy(true);setError('');setMessage('')
   try{const next=await savePropertyLocation(job.job.id,job.property.address,latest?.revision??0,candidate);if(generation.current===gen){setHistory([next,...history]);setCandidate(next);setMessage('Location revision '+next.revision+' saved on this device')}}catch(cause){if(generation.current===gen)setError(cause instanceof Error?cause.message:'Location could not be saved.')}finally{if(generation.current===gen)setBusy(false)}
@@ -92,11 +93,11 @@ export function MapsWorkspace({rows,initialJobId,online,onDirty,onOpenJob,onNewJ
  return <div className="maps-layout"><MapViewport online={online} location={candidate} picking={picking} onPick={pick}/>
   <div className="map-search-overlay panel">
    <form onSubmit={event=>{event.preventDefault();void search()}} className="map-address-search">
-    <label htmlFor="vicmap-search">Search property address</label>
-    <div><input id="vicmap-search" type="search" placeholder="Enter a Victorian property address" value={query} onChange={e=>{setQuery(e.target.value);setResults(null)}} disabled={busy}/><button type="submit" className="primary" disabled={!online||busy||!query.trim()}>Search Vicmap</button></div>
+    <label htmlFor="address-search">Search property address</label>
+    <div><input id="address-search" type="search" placeholder="Enter an Australian address" value={query} onChange={e=>{setQuery(e.target.value);setResults(null)}} disabled={busy}/><button type="submit" className="primary" disabled={!online||busy||!query.trim()}>Search</button></div>
    </form>
-   {results!==null&&<section className="map-search-results"><h3>Address candidates</h3>{truncated&&<p>Results limited. Refine the address.</p>}{!results.length?<p>No matching address. Refine the search or enter coordinates manually.</p>:<ul className="job-list">{results.map((value,i)=><li key={value.addressId+':'+i}><button className="job-row" onClick={()=>choose(value)}>{value.address}</button></li>)}</ul>}</section>}
-   <p className="caption">Address search: Vicmap Address · CC BY 4.0. Only the address is sent.</p>
+   {results!==null&&<section className="map-search-results"><h3>Address candidates</h3>{truncated&&<p>Results limited. Refine the address.</p>}{!results.length?<p>No matching address. Refine the search or enter coordinates manually.</p>:<ul className="job-list">{results.map((value,i)=><li key={value.addressId+':'+i}><button className="job-row" onClick={()=>choose(value)}>{value.address}<span className={'match-quality '+(value.qualityCode==='exact'?'exact':'review')}>{value.qualityCode==='exact'?'Exact match':'Check address'}</span></button></li>)}</ul>}</section>}
+   <details className="provider-credit"><summary>G-NAF / Open Land Fabric · CC BY 4.0</summary><p>{GNAF_ATTRIBUTION} {GNAF_MAIL_RESTRICTION} Only the search address is sent. <a href="https://openlandfabric.org/licence" target="_blank" rel="noreferrer">Licence</a></p></details>
    {error&&!toolsOpen&&<p role="alert">{error}</p>}
   </div>
   <button className="map-tools-toggle primary" aria-expanded={toolsOpen} aria-controls="map-tools" onClick={()=>setToolsOpen(v=>!v)}>{toolsOpen?'Hide property tools':'Property tools'}</button>
@@ -108,7 +109,7 @@ export function MapsWorkspace({rows,initialJobId,online,onDirty,onOpenJob,onNewJ
     {latest&&latest.jobAddress!==job.property.address&&<p role="alert">Job address changed. Confirm a new location before using it.</p>}
     <h3>Manual locator</h3><div className="field"><label htmlFor="map-lng">Longitude</label><input id="map-lng" value={lng} inputMode="decimal" onChange={e=>setLng(e.target.value)}/></div><div className="field"><label htmlFor="map-lat">Latitude</label><input id="map-lat" value={lat} inputMode="decimal" onChange={e=>setLat(e.target.value)}/></div>
     <div className="actions"><button disabled={!lng.trim()||!lat.trim()||busy} onClick={()=>pick(Number(lng),Number(lat))}>Use manual coordinates</button><button disabled={!online||busy} onClick={()=>{setPicking(true);setToolsOpen(false)}}>Choose map pin</button></div>
-    {candidate&&<div className="panel locator-selection"><strong>Selected: {candidate.address}</strong><p>{candidate.latitude.toFixed(6)}, {candidate.longitude.toFixed(6)} · {candidate.source==='vicmap-address'?'Vicmap address point':'Manual locator'}</p>{candidate.qualityCode&&<p>Source quality code: {candidate.qualityCode}</p>}<p>Locator only · not roof geometry.</p></div>}
+    {candidate&&<div className="panel locator-selection"><strong>Selected: {candidate.address}</strong><p>{candidate.latitude.toFixed(6)}, {candidate.longitude.toFixed(6)} · {candidate.source==='gnaf-address'?'National G-NAF address point':candidate.source==='vicmap-address'?'Historical address point':'Manual locator'}</p>{candidate.source==='gnaf-address'&&candidate.qualityCode==='review'&&<p role="alert">This is an approximate search match. Verify the selected address and map pin before confirming.</p>}<p>Locator only · not roof geometry.</p></div>}
     {latest&&latest.jobAddress===job.property.address&&<p>Confirmed location revision {latest.revision} · saved locally</p>}
     {error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
     <div className="actions"><button disabled={busy} onClick={()=>onOpenJob(job)}>Open job measurements</button><button className="primary" disabled={!changed||busy||history===null} onClick={()=>void confirm()}>Confirm property location</button></div>

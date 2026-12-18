@@ -1,8 +1,8 @@
 import {measureRoof} from './roof-model.ts'
 import {buildRoof3d} from './roof-3d.ts'
 import type {RoofMeasurementRevision} from './roof-geometry.ts'
-import type {PropertyLocationRevision} from './vicmap.ts'
-import {manualLocator} from './vicmap.ts'
+import type {PropertyLocationRevision} from './address-search.ts'
+import {manualLocator} from './address-search.ts'
 export type CaptureHistory={kind:'roof';jobId:string;rows:RoofMeasurementRevision[]}|{kind:'location';jobId:string;rows:PropertyLocationRevision[]}
 export const captureKey=(h:CaptureHistory)=>h.kind+':'+h.jobId
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)
@@ -36,6 +36,8 @@ export function parseCaptureHistory(input:unknown):CaptureHistory{
     if(r.addressId!==null||r.propertyId!==null||r.qualityCode!==null)throw Error('Invalid manual locator.')
    }else if(r.source==='vicmap-address'){
     if(typeof r.addressId!=='string'||!r.addressId||r.longitude<140.8||r.longitude>150.1||r.latitude< -39.3||r.latitude> -33.9||[r.propertyId,r.qualityCode].some(v=>v!==null&&typeof v!=='string'))throw Error('Invalid Vicmap locator.')
+   }else if(r.source==='gnaf-address'){
+    if(typeof r.addressId!=='string'||!r.addressId.startsWith('olf:')||r.addressId.length>400||!["exact","review"].includes(String(r.qualityCode))||(r.propertyId!==null&&(typeof r.propertyId!=='string'||r.propertyId.length>200)))throw Error('Invalid national address locator.')
    }else throw Error('Unsupported location source.')
   }
  }

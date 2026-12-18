@@ -235,3 +235,48 @@ h1,h2{color:#edf5f7;text-shadow:0 1px 1px #0004}
 }
 
 .map-search-overlay{z-index:4}
+
+/* Chrome/silver display type and a compact, full-height brand header. */
+:root{--header-height:108px;--chrome:linear-gradient(180deg,#fff 2%,#f5f8fa 19%,#c7d1d8 43%,#8e9ba5 49%,#dce1e5 56%,#f4f8fb 74%,#aab8c3 100%)}
+.topbar-inner{min-height:var(--header-height);padding:3px 22px;gap:14px;align-items:center}
+.topbar .brand-logo{width:210px;height:102px;max-width:42vw;object-fit:contain;filter:contrast(1.24) brightness(1.13) drop-shadow(0 2px 2px #000b) drop-shadow(0 0 1px #c5d9e4a0)}
+.auth-shell .brand-logo{width:210px;height:102px;filter:contrast(1.24) brightness(1.13) drop-shadow(0 2px 2px #000b)}
+.header-status{margin-left:auto;min-width:0;display:flex;flex-direction:column;align-items:flex-end;gap:3px;max-width:min(420px,48vw)}
+.header-status .connection{margin:0;display:flex;align-items:center;justify-content:flex-end;gap:4px 8px;font-size:10px;text-align:right;letter-spacing:.055em}
+.connection-indicator{display:inline-flex;align-items:center;gap:4px;font-weight:800;white-space:nowrap}
+.connection-indicator::before{content:"";width:6px;height:6px;border-radius:50%;background:#bcc9d2;box-shadow:0 0 5px #bfcfd970}
+.connection-indicator.online::before{background:#9ed8df;box-shadow:0 0 6px #8bddedb0}
+.connection-indicator.offline::before{background:#b4b9bf}
+.header-sync{display:flex;flex-direction:column;align-items:flex-end;gap:3px;min-width:0;max-width:100%}
+.operator-state{margin:0;font-size:10px;color:#b4c7d2;line-height:1.2}
+.header-actions{display:flex;gap:5px;justify-content:flex-end}
+.header-actions button{min-height:36px;min-width:0;padding:5px 10px;font-size:10px;letter-spacing:.035em;white-space:nowrap}
+.header-sync-message{margin:0;color:#cfdae0;font-size:10px;line-height:1.2;max-width:270px;max-height:25px;overflow:auto;text-align:right;overscroll-behavior:contain}
+h1,h2,h3,h4,legend,.roof-measurement summary,.panel-title,.wordmark{color:#e0e8ee}
+@supports ((background-clip:text) or (-webkit-background-clip:text)){
+ h1,h2,h3,h4,legend,.panel-title,.wordmark,.roof-measurement summary{background-image:var(--chrome);background-clip:text;-webkit-background-clip:text;color:transparent;-webkit-text-fill-color:transparent;text-shadow:none;filter:drop-shadow(0 1px 1px #0008)}
+}
+label{color:#c6d0d7}
+.map-search-overlay a{color:#d5e5eb}
+.match-quality{font-size:10px;font-weight:700;flex-shrink:0;color:#c8dce2}
+.match-quality.review{color:#ffd0a0}
+.provider-credit{font-size:10px;color:#b8cbd5;margin:5px 0 0}
+.provider-credit summary{cursor:pointer}
+.provider-credit p{margin:5px 0}
+@media(min-width:820px){
+ .topbar nav{height:calc(100dvh - var(--header-height))}
+ #root:has(.map-screen) .map-header nav{flex:1 1 auto;min-width:0;justify-content:center;flex-wrap:wrap}
+}
+@media(max-width:819px){
+ .topbar-inner,#root:has(.map-screen) .map-header .topbar-inner{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 7px;padding:3px 10px 5px;min-height:0}
+ .topbar .brand-logo{width:min(100%,192px);max-width:none;height:96px;grid-row:1;grid-column:1;object-fit:contain;object-position:left center}
+ .header-status{grid-row:1;grid-column:2;width:100%;max-width:none;margin:0;gap:3px}
+ .header-status .connection{gap:2px 6px;line-height:1.25;font-size:9px;flex-wrap:wrap}
+ .header-sync-message{max-width:100%;max-height:24px}
+ .header-actions{gap:4px}
+ .header-actions button{min-height:36px;padding:4px 7px;font-size:10px}
+ .topbar nav,#root:has(.map-screen) .map-header nav{grid-row:2;grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;width:100%;justify-content:stretch}
+ .topbar nav button{font-size:11px;min-height:40px;padding:5px 2px;text-align:center}
+}
+@media(max-width:340px){.header-actions button{padding:4px 5px;font-size:9px}.topbar .brand-logo{height:86px}.topbar nav button{font-size:10px}}
+@media(forced-colors:active){h1,h2,h3,h4,legend,.panel-title,.wordmark,.roof-measurement summary{background:none;color:CanvasText;-webkit-text-fill-color:CanvasText;filter:none}.topbar .brand-logo{filter:none}}

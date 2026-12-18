@@ -25,3 +25,12 @@ test('property location history validates coordinates and source',()=>{
  assert.equal(parseCaptureHistory({kind:'location',jobId,rows:[r]}).rows.length,1)
  assert.throws(()=>parseCaptureHistory({kind:'location',jobId,rows:[{...r,latitude:100}]}))
 })
+
+test('national address records sync without rewriting historical source provenance',()=>{
+ const legacy={id:roof.id,jobId,revision:1,confirmedAt:roof.createdAt,jobAddress:'5 Road',address:'5 Road',source:'vicmap-address',crs:'EPSG:4326',longitude:144.28,latitude:-36.76,addressId:'old-id',propertyId:null,qualityCode:'A'}
+ const next={...legacy,id:'50000000-0000-4000-8000-000000000002',revision:2,source:'gnaf-address',addressId:'olf:5 ROAD:144.28,-36.76',qualityCode:'exact'}
+ const a=parseCaptureHistory({kind:'location',jobId,rows:[legacy]})
+ const b=parseCaptureHistory({kind:'location',jobId,rows:[legacy,next]})
+ assert.equal(planCaptureSync(a,b),'pull')
+ assert.throws(()=>parseCaptureHistory({kind:'location',jobId,rows:[legacy,{...next,qualityCode:'invalid'}]}))
+})

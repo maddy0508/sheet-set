@@ -93,19 +93,24 @@ function App({connected}:{connected?:ConnectedControls}) {
     <>
       <header className={screen.name==='maps'?'topbar map-header':'topbar'}>
         <div className="topbar-inner">
-          <img className="brand-logo" src={`${import.meta.env.BASE_URL}assets/sheet-set-logo.webp`} alt="Sheet Set" width={165} height={80} />
+          <img className="brand-logo" src={`${import.meta.env.BASE_URL}assets/sheet-set-logo.webp`} alt="Sheet Set" width={210} height={102} />
           {(screen.name === 'dashboard' || screen.name === 'jobs' || screen.name === 'maps' || screen.name === 'settings') && <nav aria-label="Main navigation">
             <button type="button" aria-current={screen.name === 'dashboard' ? 'page' : undefined} onClick={() => navigate('dashboard')}>Dashboard</button>
             <button type="button" aria-current={screen.name === 'jobs' ? 'page' : undefined} onClick={() => navigate('jobs')}>Jobs</button>
             <button type="button" aria-current={screen.name === 'maps' ? 'page' : undefined} onClick={() => navigate('maps')}>Maps</button>
             <button type="button" aria-current={screen.name === 'settings' ? 'page' : undefined} onClick={() => navigate('settings')}>Settings</button>
           </nav>}
-          <div className="connection" role="status"><span>{connection.online ? 'Online' : 'Offline'}</span><span>{connection.shell}</span></div>
+          <div className="header-status">
+            <div className="connection" role="status"><span className={connection.online?'connection-indicator online':'connection-indicator offline'}>{connection.online?'Online':'Offline'}</span><span>{connection.shell}</span></div>
+            {connected&&<section className="header-sync" aria-label="Server connection">
+              <p className="operator-state">Verified operator</p>
+              <div className="header-actions"><button disabled={connected.busy||!connection.online||settingsDirty||measurementDirty||mapDirty} onClick={connected.sync}>Sync jobs</button><button disabled={connected.busy||settingsDirty||measurementDirty||mapDirty} onClick={connected.signOut}>Sign out</button></div>
+              {connected.message&&<p role="status" className="header-sync-message" tabIndex={0}>{connected.message}</p>}
+            </section>}
+          </div>
         </div>
-        {screen.name==='maps'&&connected&&<div className="map-sync-bar" aria-label="Server connection"><button disabled={connected.busy||!connection.online||mapDirty} onClick={connected.sync}>Sync jobs</button><button disabled={connected.busy||mapDirty} onClick={connected.signOut}>Sign out</button>{connected.message&&<span role="status">{connected.message}</span>}</div>}
       </header>
       <main className={screen.name==='maps'?'map-screen':undefined}>
-        {connected && screen.name!=='maps' && <section className="panel detail sync-panel" aria-label="Server connection"><p>Verified operator · Jobs, settings, measurements, estimates & commercial records sync</p><div className="actions"><button disabled={connected.busy || !connection.online || settingsDirty || measurementDirty || mapDirty} onClick={connected.sync}>Sync jobs</button><button disabled={connected.busy} onClick={connected.signOut}>Sign out</button></div>{connected.message && <p role="status">{connected.message}</p>}</section>}
         {screen.name === 'maps' && <><h1 className="map-heading" ref={heading} tabIndex={-1}>Maps</h1><Suspense fallback={<p role="status">Loading Maps…</p>}><MapsWorkspace key={connected?.syncVersion??0} rows={rows} initialJobId={mapJobId} online={connection.online} onDirty={setMapDirty} onOpenJob={record=>{if(mapDirty&&!window.confirm('Discard unconfirmed property location?'))return;setScreen({name:'detail',record})}} onNewJob={()=>setScreen({name:'new'})}/></Suspense></>}
         {screen.name === 'settings' && <><h1 className="section-title" ref={heading} tabIndex={-1}>Settings</h1><fieldset disabled={connected?.busy}><Settings key={connected?.syncVersion??0} connected={!!connected} onDirty={setSettingsDirty} /></fieldset></>}
         {screen.name === 'dashboard' && <>

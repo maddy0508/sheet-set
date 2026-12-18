@@ -165,3 +165,15 @@ end $$;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
 do $$ begin begin perform public.read_commercial_histories();raise exception 'FAIL: nonoperator commercial read';exception when insufficient_privilege then null;end;end $$;
 reset role;
+
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+do $$ declare prior jsonb; next jsonb; row jsonb; begin
+ select x into prior from jsonb_array_elements(public.read_capture_histories()) x where x->>'kind'='location';
+ row:=jsonb_build_object('id','50000000-0000-4000-8000-000000000003','jobId',prior->>'jobId','revision',3,'source','gnaf-address','crs','EPSG:4326','longitude',144.28,'latitude',-36.76,'addressId','olf:5 ROAD:144.28,-36.76','propertyId',null,'qualityCode','exact','address','5 Road','jobAddress','5 Road','confirmedAt','2026-12-18T00:00:00Z');
+ next:=jsonb_set(prior,'{rows}',prior->'rows'||jsonb_build_array(row));
+ begin perform public.put_capture_history(jsonb_set(next,'{rows,2,qualityCode}','"invalid"'),prior);raise exception 'FAIL: invalid locator accepted';exception when invalid_parameter_value then null;end;
+ perform pg_temp.assert_true(public.put_capture_history(next,prior)->>'status'='applied','national address extends previous locator history');
+ perform pg_temp.assert_true(public.put_capture_history(next,prior)->>'status'='applied','national locator retry idempotent');
+end $$;
+reset role;
