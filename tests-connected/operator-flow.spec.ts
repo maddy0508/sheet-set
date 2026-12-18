@@ -157,4 +157,22 @@ test('connected build gates records, binds the verified owner and transfers only
  expect(commercial[0].payments).toHaveLength(1)
  expect(commercial[0].payments[0].amountCents).toBe(10000)
  expect(commercial[0].invoice.quote.estimate.totalCents).toBe(estimate.totalCents)
+
+ // A competing receipt at the same revision must never replace the local ledger.
+ commercial[0].payments[0].amountCents=15000
+ commercial[0].payments[0].reference='Server receipt'
+ for(let i=0;i<2;i++){
+  await page.getByRole('button',{name:'Sync jobs',exact:true}).click()
+  await expect(page.getByText(/Quotes\/invoices\/payments: 0 checked, 1 held/)).toBeVisible()
+ }
+ expect(commercialWrites).toBe(1)
+ await page.getByRole('button',{name:'← Jobs',exact:true}).click()
+ await page.getByRole('button',{name:'Dashboard',exact:true}).click()
+ await page.getByText(/Retained conflict history/).click()
+ const entry=page.locator('summary').filter({hasText:/^commercial ·/})
+ await expect(entry).toHaveCount(1)
+ await entry.click()
+ const amount=page.getByRole('listitem').filter({hasText:'payments[0].amountCents'})
+ await expect(amount).toContainText('Local: 10000')
+ await expect(amount).toContainText('Server: 15000')
 })
