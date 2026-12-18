@@ -5,3 +5,5 @@ test-results/
 
 .env.local
 .env.*.local
+test-results-connected/
+test-results-trial/
