@@ -74,3 +74,5 @@ test('unacknowledged predecessor prevents a gap in replay',async()=>{
   await replayOutbox(h.deps)
   assert.deepEqual(h.sent,[])
 })
+
+test('retry delay uses bounded half jitter',async()=>{const {retryDelay}=await import('./sync.ts');assert.equal(retryDelay(1,0),500);assert.equal(retryDelay(1,1),1000);assert.equal(retryDelay(100,1),300000)})
