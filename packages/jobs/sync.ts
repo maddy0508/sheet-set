@@ -3,7 +3,7 @@ export type JobMutation = CreateJobMutation | UpdateJobMutation
 export type Workspace = { origin: string; ownerId: string }
 export type SyncOutcome = {kind:'applied';revision:number} | {kind:'conflict';revision:number|null} | {kind:'failed';code:string} | {kind:'retry'} | {kind:'auth'}
 export type RecordedOutcome = Extract<SyncOutcome,{kind:'applied'|'conflict'|'failed'}>
-export type OutboxEntry = { id:string; mutation:JobMutation; state:'pending'|'applied'|'conflict'|'failed'; outcome?:RecordedOutcome }
+export type OutboxEntry = { id:string; mutation:JobMutation; state:'pending'|'applied'|'conflict'|'failed'; outcome?:RecordedOutcome; attempts?:number; nextAttemptAt?:number }
 export function sameWorkspace(a: Workspace|null, b: Workspace) {
   return a !== null && a.origin === b.origin && a.ownerId === b.ownerId
 }
@@ -15,6 +15,9 @@ export interface ReplayDependencies {
   read:()=>Promise<{workspace:Workspace|null;entries:OutboxEntry[];baselines?:Record<string,number>}>
   send:(m:JobMutation)=>Promise<SyncOutcome>
   record:(id:string,outcome:RecordedOutcome)=>Promise<void>
+  defer?:(id:string,attempts:number,nextAttemptAt:number)=>Promise<void>
+  now?:()=>number
+  random?:()=>number
 }
 export function retryDelay(attempt:number,random=Math.random()){return Math.floor(Math.min(300000,1000*2**Math.min(20,Math.max(0,attempt-1)))*(0.5+0.5*Math.max(0,Math.min(1,random))))}
 export async function replayOutbox(deps:ReplayDependencies):Promise<'complete'|'retry'|'auth'> {
@@ -33,10 +36,14 @@ export async function replayOutbox(deps:ReplayDependencies):Promise<'complete'|'
     if (entry.id!==m.id || revision!==nextRevision || !Number.isSafeInteger(revision) || (revision===0 ? m.type!=='job.create' : m.type!=='job.update')) {blocked=true;continue}
     if (entry.state==='applied') {nextRevision++;continue}
     if (entry.state!=='pending') {blocked=true;continue}
+    const now=deps.now??Date.now
+    if((entry.nextAttemptAt??0)>now())return 'retry'
+    const defer=async()=>{const attempts=Math.min(21,(entry.attempts??0)+1);await deps.defer?.(entry.id,attempts,now()+retryDelay(attempts,(deps.random??Math.random)()));return 'retry' as const}
     let result:SyncOutcome
-    try { result=await deps.send(m) } catch { return 'retry' }
-    if (result.kind==='retry'||result.kind==='auth') return result.kind
-    if (result.kind==='applied' && result.revision!==revision) return 'retry'
+    try { result=await deps.send(m) } catch { return defer() }
+    if (result.kind==='retry') return defer()
+    if (result.kind==='auth') return 'auth'
+    if (result.kind==='applied' && result.revision!==revision) return defer()
     await deps.record(entry.id,result)
     if(result.kind==='applied')nextRevision++
     else blocked=true
