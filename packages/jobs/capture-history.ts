@@ -1,3 +1,7 @@
+import {parseRoofOutlineRun} from './ai-outline.ts'
+import type {OutlineEvidence} from './ai-outline.ts'
+import {parseModelProposal} from './roof-proposal.ts'
+import {validateImageCalibration} from './image-trace.ts'
 import {measureRoof} from './roof-model.ts'
 import {buildRoof3d} from './roof-3d.ts'
 import type {RoofMeasurementRevision} from './roof-geometry.ts'
@@ -24,7 +28,15 @@ export function parseCaptureHistory(input:unknown):CaptureHistory{
   if(!uuid(r.id)||ids.has(r.id)||r.jobId!==jobId||r.revision!==i+1)throw Error('Capture history identity or sequence invalid.')
   ids.add(r.id)
   if(kind==='roof'){
-   if(r.source!=='manual-field'||r.frame!=='local-mm'||r.status!=='draft'||!timestamp(r.createdAt)||['imageEvidenceId','aiOutline','proposalJson','proposalSource'].some(k=>r[k]!==undefined))throw Error('Only manual roof histories are supported for sync.')
+   if(r.frame!=='local-mm'||r.status!=='draft'||!timestamp(r.createdAt))throw Error('Invalid roof revision.')
+   if(r.source==='manual-field'){
+    if(['imageEvidenceId','aiOutline','proposalJson','proposalSource'].some(k=>r[k]!==undefined))throw Error('Manual geometry cannot carry another source.')
+   }else if(r.source==='calibrated-image'){
+    if(!uuid(r.imageEvidenceId)||r.proposalJson!==undefined||r.proposalSource!==undefined)throw Error('Calibrated geometry requires its image ID.')
+    if(r.aiOutline!==undefined){const a=obj(r.aiOutline);if(Object.keys(a).length!==2||typeof a.runJson!=='string'||!Number.isSafeInteger(a.candidateIndex)||Number(a.candidateIndex)<0)throw Error('Invalid AI outline reference.')}
+   }else if(r.source==='imported-model'){
+    if(typeof r.proposalJson!=='string'||r.imageEvidenceId!==undefined||r.aiOutline!==undefined||parseModelProposal(r.proposalJson).evidence.sourceName!==r.proposalSource)throw Error('Imported geometry requires original model provenance.')
+   }else throw Error('Unsupported roof source.')
    const row=r as RoofMeasurementRevision
    const planes=row.planes??[{vertices:row.vertices,pitchCentidegrees:row.pitchCentidegrees}]
    const total=measureRoof(planes);buildRoof3d(planes,total)
@@ -57,4 +69,18 @@ export function parseCaptureSnapshot(raw:unknown):CaptureHistory[]{
  const rows=raw.map(parseCaptureHistory)
  if(new Set(rows.map(captureKey)).size!==rows.length)throw Error('Duplicate capture history.')
  return rows
+}
+
+export function validateCaptureSources(h:CaptureHistory,verified:ReadonlyMap<string,OutlineEvidence&{id:string;jobId:string}>):void{
+ if(h.kind!=='roof')return
+ for(const row of h.rows){
+  if(row.source!=='calibrated-image')continue
+  const evidence=verified.get(row.imageEvidenceId!)
+  if(!evidence||evidence.id!==row.imageEvidenceId||evidence.jobId!==h.jobId)throw Error('Original image evidence is not verified on both devices and server.')
+  validateImageCalibration(evidence)
+  if(row.aiOutline){
+   const run=parseRoofOutlineRun(row.aiOutline.runJson,evidence)
+   if(!run.candidates[row.aiOutline.candidateIndex])throw Error('AI outline candidate no longer matches the original evidence.')
+  }
+ }
 }

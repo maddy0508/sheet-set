@@ -1,3 +1,4 @@
+import {syncImageEvidence} from './image-evidence-sync'
 import {syncInvoiceTemplate} from './invoice-template-sync'
 import {syncCommercial} from './commercial-sync'
 import {syncDerived} from './derived-sync'
@@ -16,9 +17,11 @@ export async function syncLocalJobs(config:BackendConfig,accessToken:string,adop
     const transport=await connectJobTransport(config,accessToken)
     if(adoptLocalData)await bindWorkspace(transport.workspace,true)
     const outcome=await replayOutbox({workspace:transport.workspace,read:readOutbox,send:transport.send,record:(id,outcome)=>recordOutboxOutcome(transport.workspace,id,outcome)})
-    if(outcome!=='complete')return {outcome,received:0,held:0,sharedSynced:0,sharedHeld:0,captureSynced:0,captureHeld:0,derivedSynced:0,derivedHeld:0,commercialSynced:0,commercialHeld:0,invoiceTemplateStatus:'not checked' as const}
+    if(outcome!=='complete')return {outcome,received:0,held:0,sharedSynced:0,sharedHeld:0,evidenceSynced:0,evidenceHeld:0,evidenceAvailable:false,captureSynced:0,captureHeld:0,derivedSynced:0,derivedHeld:0,commercialSynced:0,commercialHeld:0,invoiceTemplateStatus:'not checked' as const}
     const remote=await transport.pull()
     const jobs=await mergeIncomingJobs(transport.workspace,remote)
-    return {outcome,...jobs,...await syncShared(transport),...await syncCapture(transport),...await syncDerived(transport),...await syncCommercial(transport),...await syncInvoiceTemplate(transport)}
+    const shared=await syncShared(transport)
+    const {verified,...evidence}=await syncImageEvidence(transport)
+    return {outcome,...jobs,...shared,...evidence,...await syncCapture(transport,verified),...await syncDerived(transport),...await syncCommercial(transport),...await syncInvoiceTemplate(transport)}
   })
 }

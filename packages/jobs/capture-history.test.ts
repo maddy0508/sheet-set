@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {parseCaptureHistory,planCaptureSync} from './capture-history.ts'
+import {parseCaptureHistory,planCaptureSync,validateCaptureSources} from './capture-history.ts'
 import {measureRoof} from './roof-model.ts'
 const jobId='40000000-0000-4000-8000-000000000001'
 const plane={vertices:[{x:0,y:0},{x:10000,y:0},{x:10000,y:5000},{x:0,y:5000}],pitchCentidegrees:3000}
@@ -33,4 +33,22 @@ test('national address records sync without rewriting historical source provenan
  const b=parseCaptureHistory({kind:'location',jobId,rows:[legacy,next]})
  assert.equal(planCaptureSync(a,b),'pull')
  assert.throws(()=>parseCaptureHistory({kind:'location',jobId,rows:[legacy,{...next,qualityCode:'invalid'}]}))
+})
+
+test('calibrated-image history carries the original source and cannot sync without verified evidence',()=>{
+ const imageId='a0000000-0000-4000-8000-000000000001'
+ const h=parseCaptureHistory({...a,rows:[{...roof,source:'calibrated-image',imageEvidenceId:imageId}]})
+ const meta={id:imageId,jobId,sha256:'a'.repeat(64),widthPx:100,heightPx:50,micrometresPerPixel:100000,sourceName:'Owned photo',licence:'Own',displayAndMeasureAllowed:true,aiAllowed:false}
+ assert.throws(()=>validateCaptureSources(h,new Map()))
+ assert.throws(()=>validateCaptureSources(h,new Map([[imageId,{...meta,jobId:'other'}]])))
+ assert.doesNotThrow(()=>validateCaptureSources(h,new Map([[imageId,meta]])))
+ const invalid=parseCaptureHistory({...a,rows:[{...roof,source:'calibrated-image',imageEvidenceId:imageId,aiOutline:{runJson:'{}',candidateIndex:0}}]})
+ assert.throws(()=>validateCaptureSources(invalid,new Map([[imageId,meta]])))
+})
+test('imported model keeps the source proposal and rejects stripped provenance',()=>{
+ const proposal={schemaVersion:1,sourceKind:'building-model',sourceName:'Operator source',sourceId:'fixture',capturedAt:null,licence:'Own',commercialMeasurementAllowed:true,frame:'local-mm',planes:[{vertices:[{x:0,y:0,z:0},{x:10000,y:0,z:0},{x:10000,y:5000,z:0},{x:0,y:5000,z:0}]}]}
+ const row={...roof,source:'imported-model',proposalJson:JSON.stringify(proposal),proposalSource:proposal.sourceName}
+ assert.doesNotThrow(()=>parseCaptureHistory({...a,rows:[row]}))
+ assert.throws(()=>parseCaptureHistory({...a,rows:[{...row,proposalSource:'Different source'}]}))
+ assert.throws(()=>parseCaptureHistory({...a,rows:[{...row,proposalJson:undefined}]}))
 })

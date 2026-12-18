@@ -15,7 +15,11 @@ test('connected build gates records, binds the verified owner and transfers only
  const remote={job:{id:'40000000-0000-4000-8000-000000000009',customerId:'20000000-0000-4000-8000-000000000009',propertyId:'30000000-0000-4000-8000-000000000009',revision:2,status:'active',notes:'',createdAt:'2026-12-17T00:00:00Z',activity:[]},customer:{id:'20000000-0000-4000-8000-000000000009',name:'Remote fixture'},property:{id:'30000000-0000-4000-8000-000000000009',address:'9 Remote Road'}}
  const plane={vertices:[{x:0,y:0},{x:10000,y:0},{x:10000,y:5000},{x:0,y:5000}],pitchCentidegrees:3000,fallAzimuthCentidegrees:18000,anchorHeightMm:0}
  const totals=measureRoof([plane])
- const capture=[{kind:'roof',jobId:remote.job.id,rows:[{id:'50000000-0000-4000-8000-000000000009',jobId:remote.job.id,revision:1,createdAt:'2026-12-17T00:00:00Z',source:'manual-field',frame:'local-mm',status:'draft',vertices:plane.vertices,pitchCentidegrees:plane.pitchCentidegrees,measurement:totals.measurements[0],planes:[plane],roofTotals:totals}]}]
+ const imageId='a0000000-0000-4000-8000-000000000009'
+ const originalImage='iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyCAIAAAAlV+npAAAAa0lEQVR4nO3QUQkAIBTAwBffClYwpRX8G8LBAoybtY8em/zgo2DBgpUHCxasPFiwYOXBggUrDxYsWHmwYMHKgwULVh4sWLDyYMGClQcLFqw8WLBg5cGCBSsPFixYebBgwcqDBQtWHixYsPIuV8sG5hJY1IAAAAAASUVORK5CYII='
+ const imageMeta={id:imageId,jobId:remote.job.id,createdAt:'2026-12-17T00:00:00Z',filename:'fixture.png',widthPx:100,heightPx:50,micrometresPerPixel:100000,sourceName:'Owned fixture',licence:'Test fixture',displayAndMeasureAllowed:true,aiAllowed:false,sha256:'c384c980fce2c5467e7b3b5ab7a08f966a06b53cd22e2ae3d5272c56cc99a370',sizeBytes:164,mimeType:'image/png'}
+ let imageReads=0
+ const capture=[{kind:'roof',jobId:remote.job.id,rows:[{id:'50000000-0000-4000-8000-000000000009',jobId:remote.job.id,revision:1,createdAt:'2026-12-17T00:00:00Z',source:'calibrated-image',imageEvidenceId:imageId,frame:'local-mm',status:'draft',vertices:plane.vertices,pitchCentidegrees:plane.pitchCentidegrees,measurement:totals.measurements[0],planes:[plane],roofTotals:totals}]}]
  const profile={id:'70000000-0000-4000-8000-000000000009',revision:1,name:'Imported profile',coverWidthMm:762,sheetRateCents:1250,cappingRateCents:null}
  shared.push({kind:'profile',id:profile.id,value:profile})
  const settings={coverWidthMm:762,blankAllowanceMm:50,cappingAllowanceBasisPoints:500}
@@ -42,6 +46,8 @@ test('connected build gates records, binds the verified owner and transfers only
   if(url.pathname==='/rest/v1/rpc/read_job_snapshot'){await route.fulfill({headers,json:[remote,...mutations.map(m=>({job:{...m.job,revision:m.job.revision??0,activity:m.job.activity??[]},customer:m.customer,property:m.property}))]});return}
   if(url.pathname==='/rest/v1/rpc/read_shared_records'){await route.fulfill({headers,json:shared});return}
   if(url.pathname==='/rest/v1/rpc/put_shared_record'){const {p_record,p_expected}=request.postDataJSON();const i=shared.findIndex(r=>r.id===p_record.id&&r.kind===p_record.kind);if(i>=0&&JSON.stringify(shared[i])!==JSON.stringify(p_expected)){await route.fulfill({headers,json:{status:'conflict'}});return}if(i>=0)shared[i]=p_record;else shared.push(p_record);await route.fulfill({headers,json:{status:'applied',record:p_record}});return}
+  if(url.pathname==='/rest/v1/rpc/read_image_evidence_manifest'){await route.fulfill({headers,json:[imageMeta]});return}
+  if(url.pathname==='/rest/v1/rpc/read_image_evidence_chunk'){expect(request.postDataJSON()).toEqual({p_id:imageId,p_index:0});imageReads++;await route.fulfill({headers,json:originalImage});return}
   if(url.pathname==='/rest/v1/rpc/read_capture_histories'){await route.fulfill({headers,json:capture});return}
   if(url.pathname==='/rest/v1/rpc/read_derived_histories'){await route.fulfill({headers,json:derived});return}
   if(url.pathname==='/rest/v1/rpc/put_derived_history'){const {p_history,p_expected}=request.postDataJSON();expect(reorder(p_expected)).toEqual(derived[0]);derived[0]=reorder(p_history);await route.fulfill({headers,json:{status:'applied'}});return}
@@ -83,6 +89,8 @@ test('connected build gates records, binds the verified owner and transfers only
  expect(mutations).toHaveLength(0)
  await page.getByRole('button',{name:'Sync jobs',exact:true}).click()
  await expect(page.getByText(/Job sync complete/)).toBeVisible()
+ expect(imageReads).toBe(1)
+ await expect(page.getByText(/Image evidence: 1 checked, 0 held/)).toBeVisible()
  expect(mutations).toHaveLength(1)
  expect(mutations[0].type).toBe('job.create')
  expect(mutations[0].customer.name).toBe('Connected fixture')
@@ -90,6 +98,7 @@ test('connected build gates records, binds the verified owner and transfers only
  await page.getByRole('button',{name:'Sync jobs',exact:true}).click()
  await expect(page.getByText(/Job sync complete/)).toBeVisible()
  expect(mutations).toHaveLength(1)
+ expect(imageReads).toBe(1)
  page.once('dialog',dialog=>dialog.accept())
  await page.getByRole('button',{name:'Sign out',exact:true}).click()
  await expect(page.getByRole('heading',{name:'Operator sign-in'})).toBeVisible()

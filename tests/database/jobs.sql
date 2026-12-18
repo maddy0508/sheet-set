@@ -194,3 +194,43 @@ do $$ begin
  begin perform public.put_invoice_template('wrong');raise exception 'FAIL: nonoperator template write';exception when insufficient_privilege then null;end;
 end $$;
 reset role;
+
+select pg_temp.assert_true(not has_function_privilege('anon','public.read_image_evidence_manifest()','EXECUTE'),'anonymous image manifest denied');
+select pg_temp.assert_true(not has_function_privilege('anon','public.read_image_evidence_chunk(uuid,integer)','EXECUTE'),'anonymous image bytes denied');
+select pg_temp.assert_true(not has_table_privilege('authenticated','sheet_set_private.image_evidence_chunks','SELECT'),'direct chunk read denied');
+select pg_temp.assert_true(not has_table_privilege('authenticated','sheet_set_private.image_evidence','UPDATE'),'direct evidence overwrite denied');
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+do $$
+declare jid text:='40000000-0000-4000-8000-000000000001'; eid text:='a0000000-0000-4000-8000-000000000001';
+ b bytea:=decode('89504e470d0a1a0a'||repeat('ab',999992),'hex'); tail bytea:=decode('01','hex'); m jsonb; prior jsonb; next jsonb; row jsonb;
+begin
+ m:=jsonb_build_object('id',eid,'jobId',jid,'createdAt','2026-12-18T00:00:00Z','filename','fixture.png','widthPx',100,'heightPx',50,'micrometresPerPixel',100000,'sourceName','Fixture','licence','Owned','displayAndMeasureAllowed',true,'aiAllowed',false,'sha256',encode(sha256(b||tail),'hex'),'sizeBytes',1000001,'mimeType','image/png');
+ perform pg_temp.assert_true(public.read_image_evidence_manifest()='[]'::jsonb,'initial image manifest empty');
+ select x into prior from jsonb_array_elements(public.read_capture_histories()) x where x->>'kind'='roof' and x->>'jobId'=jid;
+ row:=(prior->'rows'->0)||jsonb_build_object('id','50000000-0000-4000-8000-000000000099','revision',jsonb_array_length(prior->'rows')+1,'source','calibrated-image','imageEvidenceId',eid);
+ next:=jsonb_set(prior,'{rows}',prior->'rows'||jsonb_build_array(row));
+ begin perform public.put_capture_history(next,prior);raise exception 'FAIL: missing source';exception when invalid_parameter_value then null;end;
+ perform pg_temp.assert_true(public.put_image_evidence_chunk(m,0,replace(encode(b,'base64'),chr(10),''))->>'status'='partial','first chunk staged');
+ perform pg_temp.assert_true(public.read_image_evidence_manifest()='[]'::jsonb,'partial not visible');
+ perform pg_temp.assert_true(public.read_image_evidence_chunk(eid::uuid,0) is null,'partial not readable');
+ begin perform public.put_capture_history(next,prior);raise exception 'FAIL: incomplete source';exception when invalid_parameter_value then null;end;
+ perform pg_temp.assert_true(public.put_image_evidence_chunk(m,0,replace(encode(b,'base64'),chr(10),''))->>'status'='partial','exact chunk retry');
+ perform pg_temp.assert_true(public.put_image_evidence_chunk(m,1,encode(tail,'base64'))->>'status'='complete','all bytes verified');
+ perform pg_temp.assert_true(public.read_image_evidence_manifest()->0=m,'complete metadata preserved');
+ perform pg_temp.assert_true(decode(public.read_image_evidence_chunk(eid::uuid,0),'base64')=b,'exact original chunk');
+ perform pg_temp.assert_true(public.put_image_evidence_chunk(m,1,encode(decode('02','hex'),'base64'))->>'status'='conflict','cannot rewrite bytes');
+ perform pg_temp.assert_true(public.put_image_evidence_chunk(jsonb_set(m,'{sourceName}','"Changed"'),1,encode(tail,'base64'))->>'status'='conflict','cannot rewrite calibration provenance');
+ begin perform public.put_capture_history(jsonb_set(next,array['rows',(jsonb_array_length(prior->'rows'))::text,'aiOutline'],'{"runJson":"{}","candidateIndex":0}'),prior);raise exception 'FAIL: missing AI permission';exception when invalid_parameter_value then null;end;
+ perform pg_temp.assert_true(public.put_capture_history(next,prior)->>'status'='applied','complete image backed history can append');
+ m:=m||jsonb_build_object('id','a0000000-0000-4000-8000-000000000002','sizeBytes',1,'sha256',repeat('0',64));
+ perform pg_temp.assert_true(public.put_image_evidence_chunk(m,0,'AQ==')->>'status'='invalid','wrong hash never published');
+ perform pg_temp.assert_true(jsonb_array_length(public.read_image_evidence_manifest())=1,'invalid transfer not visible');
+end $$;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+do $$ begin
+ begin perform public.read_image_evidence_manifest();raise exception 'FAIL: nonoperator image manifest';exception when insufficient_privilege then null;end;
+ begin perform public.read_image_evidence_chunk('a0000000-0000-4000-8000-000000000001',0);raise exception 'FAIL: nonoperator image bytes';exception when insufficient_privilege then null;end;
+ begin perform public.put_image_evidence_chunk('{}',0,'AQ==');raise exception 'FAIL: nonoperator image write';exception when insufficient_privilege then null;end;
+end $$;
+reset role;

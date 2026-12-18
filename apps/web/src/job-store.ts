@@ -1,7 +1,9 @@
+import {describeEvidence,evidenceEqual} from '../../../packages/jobs/image-evidence-sync.ts'
+import type {EvidenceManifest} from '../../../packages/jobs/image-evidence-sync.ts'
 import {commercialEqual,parseCommercialHistory,planCommercialSync} from '../../../packages/jobs/commercial-history.ts'
 import {parseDerivedHistory,derivedEqual} from '../../../packages/jobs/derived-history.ts'
 import type {DerivedHistory} from '../../../packages/jobs/derived-history.ts'
-import {captureEqual,captureKey,parseCaptureHistory} from '../../../packages/jobs/capture-history.ts'
+import {validateCaptureSources,captureEqual,captureKey,parseCaptureHistory} from '../../../packages/jobs/capture-history.ts'
 import type {CaptureHistory} from '../../../packages/jobs/capture-history.ts'
 import {parseSharedRecord,recordEqual,recordKey} from '../../../packages/jobs/shared-records.ts'
 import type {SharedRecord} from '../../../packages/jobs/shared-records.ts'
@@ -519,11 +521,11 @@ export async function readCaptureLocal(workspace:Workspace):Promise<{rows:Captur
   return {rows,blocked,jobs:jobIds}
  }finally{db.close()}
 }
-export async function appendCaptureLocal(workspace:Workspace,expected:CaptureHistory|null,remote:CaptureHistory):Promise<boolean>{
+export async function appendCaptureLocal(workspace:Workspace,expected:CaptureHistory|null,remote:CaptureHistory,verified:ReadonlyMap<string,EvidenceManifest>):Promise<boolean>{
  const db=await openDatabase()
  try{
   const name=remote.kind==='roof'?'roofMeasurements':'propertyLocations'
-  const tx=db.transaction([name,'jobs','outbox','syncMeta'],'readwrite',{durability:'strict'}),done=committed(tx),store=tx.objectStore(name),binding=tx.objectStore('syncMeta').get('workspace'),job=tx.objectStore('jobs').get(remote.jobId),outbox=tx.objectStore('outbox').getAll(),all=store.getAll()
+  const tx=db.transaction([name,'jobs','outbox','syncMeta','imageEvidence'],'readwrite',{durability:'strict'}),done=committed(tx),store=tx.objectStore(name),binding=tx.objectStore('syncMeta').get('workspace'),job=tx.objectStore('jobs').get(remote.jobId),outbox=tx.objectStore('outbox').getAll(),images=tx.objectStore('imageEvidence').getAll(),all=store.getAll()
   let applied=false
   all.onsuccess=()=>{
    try{
@@ -533,6 +535,8 @@ export async function appendCaptureLocal(workspace:Workspace,expected:CaptureHis
     let local:CaptureHistory|null=null
     try{if(rows.length)local=parseCaptureHistory({kind:remote.kind,jobId:remote.jobId,rows})}catch{return}
     if(!captureEqual(local,expected))return
+    validateCaptureSources(remote,verified)
+    if(remote.kind==='roof'&&remote.rows.some(r=>r.source==='calibrated-image'&&!(images.result as ImageEvidence[]).some(e=>e.id===r.imageEvidenceId&&e.jobId===remote.jobId&&e.sha256===verified.get(e.id)?.sha256)))return
     const ids=new Set((all.result as (RoofMeasurementRevision|PropertyLocationRevision)[]).map(r=>r.id))
     const additions=remote.rows.slice(rows.length)
     if(additions.some(r=>ids.has(r.id)))return
@@ -622,5 +626,31 @@ export async function installBoundInvoiceTemplate(workspace:Workspace,template:I
   }catch{tx.abort()}}
   await done
   return installed
+ }finally{db.close()}
+}
+
+export async function readEvidenceLocal(workspace:Workspace):Promise<{records:ImageEvidence[];jobs:string[]}>{
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['imageEvidence','jobs','outbox','syncMeta'],'readonly'),records=tx.objectStore('imageEvidence').getAll(),jobs=tx.objectStore('jobs').getAll(),outbox=tx.objectStore('outbox').getAll(),binding=tx.objectStore('syncMeta').get('workspace')
+  await committed(tx)
+  if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
+  const pending=new Set((outbox.result as OutboxEntry[]).filter(e=>e.state!=='applied').map(e=>e.mutation.job.id))
+  return {records:records.result as ImageEvidence[],jobs:(jobs.result as Job[]).map(j=>j.id).filter(id=>!pending.has(id))}
+ }finally{db.close()}
+}
+export async function installEvidenceLocal(workspace:Workspace,record:ImageEvidence,expected:EvidenceManifest):Promise<boolean>{
+ const actual=await describeEvidence(record)
+ if(!evidenceEqual(actual,expected))throw Error('Evidence metadata mismatch.')
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['imageEvidence','jobs','outbox','syncMeta'],'readwrite',{durability:'strict'}),done=committed(tx),store=tx.objectStore('imageEvidence'),binding=tx.objectStore('syncMeta').get('workspace'),job=tx.objectStore('jobs').get(record.jobId),outbox=tx.objectStore('outbox').getAll(),current=store.get(record.id)
+  let installed=false
+  current.onsuccess=()=>{try{
+   if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
+   if(current.result||!job.result||(outbox.result as OutboxEntry[]).some(e=>e.state!=='applied'&&e.mutation.job.id===record.jobId))return
+   store.add(record);installed=true
+  }catch{tx.abort()}}
+  await done;return installed
  }finally{db.close()}
 }
