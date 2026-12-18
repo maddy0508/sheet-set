@@ -11,7 +11,7 @@ import {parseSharedRecord,recordEqual,recordKey} from '../../../packages/jobs/sh
 import type {SharedRecord} from '../../../packages/jobs/shared-records.ts'
 import {verifyInvoiceBackground,invoiceTemplateSha256} from '../../../packages/jobs/commercial-document.ts'
 import type {InvoiceTemplate} from '../../../packages/jobs/commercial-document.ts'
-import {applyCommercial,emptyCommercial} from '../../../packages/jobs/commercial.ts'
+import {applyCommercial,emptyCommercial,invoiceBalance} from '../../../packages/jobs/commercial.ts'
 import type {CommercialState,CommercialCommand} from '../../../packages/jobs/commercial.ts'
 import {buildEstimate,validateProfile} from '../../../packages/jobs/estimate.ts'
 import type {MaterialProfile,EstimateRevision,ManualCharge,TaxTreatment} from '../../../packages/jobs/estimate.ts'
@@ -776,4 +776,18 @@ export async function restoreWorkspaceBackup(json:string,password:string){
    try{await done}catch(error){if(reason)throw Error(reason);throw error}
   }finally{db.close()}
  })
+}
+
+export async function listCommercialSummaries(){
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction('commercial','readonly')
+  const request=tx.objectStore('commercial').getAll()
+  await committed(tx)
+  return new Map((request.result as CommercialState[]).map(state=>[state.id,{
+   quotes:state.quotes.map(q=>q.id),invoice:state.issued?.number,
+   accepted:Boolean(state.acceptance),draft:Boolean(state.invoice),
+   balance:invoiceBalance(state).balanceCents
+  }]))
+ }finally{db.close()}
 }

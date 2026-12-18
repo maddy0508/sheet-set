@@ -280,3 +280,8 @@ label{color:#c6d0d7}
 }
 @media(max-width:340px){.header-actions button{padding:4px 5px;font-size:9px}.topbar .brand-logo{height:86px}.topbar nav button{font-size:10px}}
 @media(forced-colors:active){h1,h2,h3,h4,legend,.panel-title,.wordmark,.roof-measurement summary{background:none;color:CanvasText;-webkit-text-fill-color:CanvasText;filter:none}.topbar .brand-logo{filter:none}}
+.date-filter { padding: 8px 16px; }
+.date-filter summary { padding-block: 12px; cursor: pointer; }
+.date-filter .filters { padding-inline: 0; }
+.date-filter input { min-width: 0; margin-top: 8px; }
+@media(max-width:480px){ .date-filter .filters { grid-template-columns: 1fr; } }

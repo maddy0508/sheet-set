@@ -2,7 +2,9 @@
 import { StrictMode, Suspense, lazy, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { prepareJob, searchJobs, prepareJobUpdate, duplicateCandidates } from '../../../packages/jobs/jobs'
+import {findJobs} from '../../../packages/jobs/job-finder.ts'
+import {listCommercialSummaries} from './job-store'
+import { prepareJob, prepareJobUpdate, duplicateCandidates } from '../../../packages/jobs/jobs'
 import type { JobErrors, JobInput, JobRecord, JobStatus } from '../../../packages/jobs/jobs'
 import {isUnacknowledged} from '../../../packages/jobs/sync.ts'
 import { listJobs, saveJob, readDraft, writeDraft, updateJob, readOutbox } from './job-store'
@@ -37,8 +39,21 @@ function App({connected}:{connected?:ConnectedControls}) {
   const [query, setQuery] = useState('')
   const [showArchived, setShowArchived] = useState(false)
   const [statusFilter, setStatusFilter] = useState<JobStatus | 'all'>('all')
-  const [sort, setSort] = useState<'newest' | 'oldest' | 'address'>('newest')
   const [loadAttempt, retryLoad] = useState(0)
+  const [from,setFrom]=useState('')
+  const [until,setUntil]=useState('')
+  const [summaries,setSummaries]=useState<Awaited<ReturnType<typeof listCommercialSummaries>>>(new Map())
+  const [lookup,setLookup]=useState<'loading'|'error'|'ready'>('loading')
+  useEffect(()=>{
+    if(screen.name!=='dashboard'&&screen.name!=='jobs')return
+    let active=true
+    setLookup('loading')
+    listCommercialSummaries().then(result=>{
+      if(active){setSummaries(result);setLookup('ready')}
+    },()=>{if(active){setSummaries(new Map());setLookup('error')}})
+    return ()=>{active=false}
+  },[screen.name,connected?.syncVersion,loadAttempt])
+  const [sort, setSort] = useState<'newest' | 'oldest' | 'address'>('newest')
   const [pendingCount, setPendingCount] = useState<number|null>(null)
   const [conflictCount, setConflictCount] = useState(0)
   const [jobPending, setJobPending] = useState<Record<string,number>>({})
@@ -89,7 +104,18 @@ function App({connected}:{connected?:ConnectedControls}) {
   const rows = records.state === 'ready'
     ? [...records.rows].sort((left, right) => right.job.createdAt.localeCompare(left.job.createdAt))
     : []
-  const matches = [...searchJobs(rows.filter(row => (showArchived || row.job.status !== 'archived') && (statusFilter === 'all' || row.job.status === statusFilter)), query)].sort((a,b) => sort === 'address' ? a.property.address.localeCompare(b.property.address) : sort === 'oldest' ? a.job.createdAt.localeCompare(b.job.createdAt) : b.job.createdAt.localeCompare(a.job.createdAt))
+  const visible=rows.filter(row=>row.job.status!=='archived')
+  const suggestions=screen.name==='dashboard'&&query.trim()?findJobs(visible,summaries,query).slice(0,5):[]
+  const filtered=rows.filter(({job})=>{
+    if(!showArchived&&job.status==='archived'||statusFilter!=='all'&&job.status!==statusFilter)return false
+    if(!from&&!until)return true
+    const date=new Date(job.createdAt)
+    const day=[date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-')
+    return (!from||day>=from)&&(!until||day<=until)
+  }).sort((a,b) => sort === 'address' ? a.property.address.localeCompare(b.property.address) : sort === 'oldest' ? a.job.createdAt.localeCompare(b.job.createdAt) : b.job.createdAt.localeCompare(a.job.createdAt))
+  const matches=findJobs(filtered,summaries,query)
+  function resetDates(){setFrom('');setUntil('')}
+
 
   return (
     <>
@@ -113,17 +139,19 @@ function App({connected}:{connected?:ConnectedControls}) {
         </div>
       </header>
       <main className={screen.name==='maps'?'map-screen':undefined}>
+        {(screen.name==='jobs'||screen.name==='dashboard')&&lookup==='error'&&<p role="alert">Quote and invoice lookup unavailable. <button onClick={()=>retryLoad(n=>n+1)}>Retry lookup</button></p>}
         {screen.name === 'maps' && <><h1 className="map-heading" ref={heading} tabIndex={-1}>Maps</h1><Suspense fallback={<p role="status">Loading Maps…</p>}><MapsWorkspace key={connected?.syncVersion??0} rows={rows} initialJobId={mapJobId} online={connection.online} onDirty={setMapDirty} onOpenJob={record=>{if(mapDirty&&!window.confirm('Discard unconfirmed property location?'))return;setScreen({name:'detail',record})}} onNewJob={()=>setScreen({name:'new'})}/></Suspense></>}
         {screen.name === 'settings' && <><h1 className="section-title" ref={heading} tabIndex={-1}>Settings</h1><fieldset disabled={connected?.busy}><Settings key={connected?.syncVersion??0} connected={!!connected} onDirty={setSettingsDirty} /></fieldset></>}
         {screen.name === 'dashboard' && <>
           <div className="page-heading"><h1 ref={heading} tabIndex={-1}>Dashboard</h1><button className="primary" disabled={records.state !== 'ready'} onClick={() => setScreen({ name: 'new' })}>{draft ? 'Resume draft' : 'New job'}</button></div>
-          <form className="panel search" onSubmit={event => {event.preventDefault(); setStatusFilter('all'); setShowArchived(false); setScreen({name:'jobs'})}}><label htmlFor="dashboard-search">Find a job</label><input id="dashboard-search" type="search" value={query} placeholder="Name or address" onChange={e => setQuery(e.target.value)} /><button type="submit" disabled={records.state !== 'ready'}>Search jobs</button>{query.trim() && records.state === 'ready' && <ul className="job-list">{searchJobs(rows.filter(row => row.job.status !== 'archived'), query).slice(0,5).map(record => <li key={record.job.id}><button type="button" className="job-row" onClick={() => setScreen({name:'detail',record})}>{record.property.address}<span className="customer">{record.customer.name}</span></button></li>)}</ul>}</form>
+          <form className="panel search" onSubmit={event => {event.preventDefault(); setStatusFilter('all'); setShowArchived(false);resetDates(); setScreen({name:'jobs'})}}><label htmlFor="dashboard-search">Find a job</label><input id="dashboard-search" type="search" value={query} placeholder="Name, address, job, quote or invoice" onChange={e => setQuery(e.target.value)} /><button type="submit" disabled={records.state !== 'ready'}>Search jobs</button>{query.trim() && records.state === 'ready' && <ul className="job-list">{suggestions.map(({record,reason}) => <li key={record.job.id}><button type="button" className="job-row" onClick={() => setScreen({name:'detail',record})}>{record.property.address}<span className="customer">{record.customer.name}</span><span className="customer">{reason}</span></button></li>)}</ul>}
+          {query.trim()&&lookup==='ready'&&records.state==='ready'&&!suggestions.length&&<p role="status">No matching unarchived jobs. Check Jobs for archived records.</p>}</form>
           {records.state === 'loading' && <p role="status">Loading jobs…</p>}
           {records.state === 'error' && <div className="panel empty"><p role="alert">Jobs could not be loaded.</p><button onClick={() => { setRecords({state:'loading'}); retryLoad(n => n + 1) }}>Try again</button></div>}
           {records.state === 'ready' && <>
             <p className="storage-status">{connected ? 'Connected workspace · Job records sync' : 'Device records only · Server sync not connected'}{pendingCount !== null && <> · {pendingCount} pending changes</>}{conflictCount>0 && <> · {conflictCount} require review</>}</p>
             {connected&&<ConflictReview workspace={connected.workspace} version={connected.syncVersion+loadAttempt} busy={connected.busy} onResolved={()=>retryLoad(n=>n+1)}/>}
-            <div className="metric-grid">{statuses.filter(status => status !== 'archived').map(status => <button key={status} className="panel metric" onClick={() => {setQuery('');setStatusFilter(status);setShowArchived(false);setScreen({name:'jobs'})}}><span>{statusLabel(status)} jobs</span><strong>{rows.filter(row => row.job.status === status).length}</strong></button>)}</div>
+            <div className="metric-grid">{statuses.filter(status => status !== 'archived').map(status => <button key={status} className="panel metric" onClick={() => {setQuery('');setStatusFilter(status);setShowArchived(false);resetDates();setScreen({name:'jobs'})}}><span>{statusLabel(status)} jobs</span><strong>{rows.filter(row => row.job.status === status).length}</strong></button>)}</div>
             <section className="panel"><h2 className="panel-title">Recent jobs</h2>{rows.filter(row => row.job.status !== 'archived').length === 0 ? <p className="empty">No jobs yet</p> : <ul className="job-list">{rows.filter(row => row.job.status !== 'archived').slice(0,5).map(record => <li key={record.job.id}><button className="job-row" onClick={() => setScreen({name:'detail',record})}><span><strong>{record.property.address}</strong><span className="customer">{record.customer.name}</span></span><span className="status">{statusLabel(record.job.status)}</span></button></li>)}</ul>}</section>
           </>}
         </>}
@@ -162,12 +190,20 @@ function App({connected}:{connected?:ConnectedControls}) {
                   <input
                     id="job-search"
                     type="search"
-                    placeholder="Name or address"
+                    placeholder="Name, address, job, quote or invoice"
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                   />
                 </div>
                 <div className="filters"><label>Status <select aria-label="Status" value={statusFilter} onChange={e => {const value = e.target.value as JobStatus | 'all'; setStatusFilter(value); if(value === 'archived') setShowArchived(true)}}><option value="all">All statuses</option>{statuses.map(status => <option key={status} value={status}>{statusLabel(status)}</option>)}</select></label><label>Sort <select aria-label="Sort" value={sort} onChange={e => setSort(e.target.value as typeof sort)}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="address">Address</option></select></label></div>
+                <details className="date-filter"><summary>Created date{(from||until)&&' · Filtered'}</summary>
+                  <div className="filters">
+                    <label>Created from<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label>
+                    <label>Created through<input type="date" value={until} onChange={e=>setUntil(e.target.value)}/></label>
+                  </div>
+                  {from&&until&&from>until&&<p role="alert">Choose an end date on or after the start date.</p>}
+                  <button onClick={resetDates}>Clear dates</button>
+                </details>
                 <label><input type="checkbox" checked={showArchived} onChange={event => {setShowArchived(event.target.checked); if(!event.target.checked && statusFilter === 'archived') setStatusFilter('all')}} /> Include archived jobs</label>
                 {rows.length === 0 ? (
                   <p className="empty" role="status">No jobs yet</p>
@@ -175,7 +211,7 @@ function App({connected}:{connected?:ConnectedControls}) {
                   <p className="empty" role="status">No matching jobs</p>
                 ) : (
                   <ul className="job-list">
-                    {matches.map((record) => (
+                    {matches.map(({record,reason}) => (
                       <li key={record.job.id}>
                         <button className="job-row" type="button"
                           onClick={() => setScreen({ name: 'detail', record })}
@@ -183,6 +219,7 @@ function App({connected}:{connected?:ConnectedControls}) {
                           <span>
                             <strong>{record.property.address}</strong>
                             <span className="customer">{record.customer.name}</span>
+                            {reason&&<span className="customer">Matched {reason}</span>}
                           </span>
                           <span className="status">{statusLabel(record.job.status)}</span>
                         </button>
@@ -210,6 +247,7 @@ function App({connected}:{connected?:ConnectedControls}) {
               <p className="storage-status">Saved on this device</p>
               <p>{!connected || pendingCount===null ? 'Pending server sync' : (jobPending[screen.record.job.id]??0)>0 ? 'Pending server sync' : 'Local job changes acknowledged'}</p>
               <dl>
+                <div><dt>Job ID</dt><dd style={{overflowWrap:'anywhere'}}>{screen.record.job.id}</dd></div>
                 <div><dt>Customer name</dt><dd>{screen.record.customer.name}</dd></div>
                 {screen.record.job.notes && (
                   <div><dt>Notes</dt><dd className="notes">{screen.record.job.notes}</dd></div>

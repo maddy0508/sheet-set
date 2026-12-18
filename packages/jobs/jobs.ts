@@ -94,7 +94,7 @@ type SearchableJob = {
   property: Pick<Property, 'address'>
 }
 
-function normaliseSearch(value: string): string {
+export function normaliseSearch(value: string): string {
   return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 }
 
