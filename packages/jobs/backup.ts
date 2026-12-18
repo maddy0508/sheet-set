@@ -34,9 +34,17 @@ export function backupWorkspace(data:BackupData):Workspace|null{
  if(typeof w.origin!=='string'||!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(w.origin)||!uuid(w.ownerId))throw Error('Invalid backup workspace.')
  return {origin:w.origin,ownerId:w.ownerId}
 }
-export function assertRestoreTarget(data:BackupData,target:BackupData){
- const source=backupWorkspace(data),binding=backupWorkspace(target)
+function checkBinding(data:BackupData,binding:Workspace|null){
+ const source=backupWorkspace(data)
  if(source?!binding||!sameWorkspace(binding,source):!!binding)throw Error('Backup belongs to a different workspace. Sign in and link a clean device to the same operator before restoring.')
+}
+export async function verifyBackup(json:string,password:string,binding:Workspace|null){
+ const data=await openBackup(json,password)
+ checkBinding(data,binding)
+ return {jobs:data.jobs.length,images:data.imageEvidence.length,commercialHistories:data.commercial.length}
+}
+export function assertRestoreTarget(data:BackupData,target:BackupData){
+ checkBinding(data,backupWorkspace(target))
  if(backupStores.some(k=>target[k].some(r=>!(k==='syncMeta'&&r.id==='workspace'))))throw Error('Restore requires an empty workspace. Existing records were not altered.')
 }
 function normalizedJob(job:Row){return {...job,revision:job.revision??0,activity:job.activity??[]}}

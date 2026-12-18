@@ -132,6 +132,13 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
  const path=testInfo.outputPath('synthetic.ssbackup');await file.saveAs(path)
  console.log('Encrypted backup downloaded')
  const contents=await readFile(path);expect(contents.toString()).not.toContain('Estimate fixture')
+ await page.getByLabel('Restore backup file').setInputFiles(path)
+ const passphrase=page.getByLabel('Backup passphrase (12+ characters)',{exact:true})
+ await passphrase.fill(pass)
+ await page.getByRole('button',{name:'Verify backup',exact:true}).click()
+ await expect(page.getByText('Backup verified. Jobs: 1. Images: 1. Commercial histories: 1. No records changed.',{exact:true})).toBeVisible()
+ await expect(passphrase).toHaveValue('')
+ expect(await snapshot(page)).toEqual(source)
  const restore=async(p:Page,bytes:Buffer,password=pass)=>{
   await p.getByLabel('Restore backup file').setInputFiles({name:'synthetic.ssbackup',mimeType:'application/json',buffer:bytes})
   await p.getByLabel('Backup passphrase (12+ characters)',{exact:true}).fill(password)

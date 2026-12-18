@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {backupStores,emptyBackup,sealBackup,openBackup,validateBackupData,assertRestoreTarget} from './backup.ts'
+import {verifyBackup,backupStores,emptyBackup,sealBackup,openBackup,validateBackupData,assertRestoreTarget} from './backup.ts'
 const stamp='2026-12-18T00:00:00Z'
 const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
 const password='synthetic-backup-password'
@@ -46,4 +46,15 @@ test('restore only permits an empty device already scoped to the same workspace'
  assert.throws(()=>assertRestoreTarget(local,same),/different workspace/)
  same.jobs.push({id:id(9)})
  assert.throws(()=>assertRestoreTarget(source,same),/empty workspace/)
+})
+test('read-only verification reveals counts only for the same operator and project',async()=>{
+ const data=emptyBackup()
+ const workspace={origin:'https://example.supabase.co',ownerId:id(7)}
+ data.syncMeta.push({id:'workspace',workspace})
+ const json=await sealBackup(data,password)
+ assert.deepEqual(await verifyBackup(json,password,workspace),{jobs:0,images:0,commercialHistories:0})
+ for(const other of [null,{...workspace,ownerId:id(8)},{...workspace,origin:'https://other.supabase.co'}]){
+  await assert.rejects(verifyBackup(json,password,other),/different workspace/)
+ }
+ await assert.rejects(verifyBackup(json,'wrong-password',workspace),/authentication failed/)
 })
