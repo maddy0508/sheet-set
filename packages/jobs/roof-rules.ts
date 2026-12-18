@@ -26,3 +26,27 @@ export function cappingLength(trueLengthsMm:readonly number[],allowanceBasisPoin
  const sum=trueLengthsMm.reduce((s,v)=>s+mm(v,'True capping length'),0)
  return Math.round(sum*(10000+allowanceBasisPoints)/10000)
 }
+
+// Angles are persisted in centidegrees. Never feed displayed factors back into calculations.
+function fromRadians(radians:number){
+ const pitch=Math.round(radians*18000/Math.PI)
+ slopeFactor(pitch)
+ return pitch
+}
+export function pitchFromRise(riseMm:number,runMm:number){
+ return fromRadians(Math.atan2(mm(riseMm,'Rise',true),mm(runMm,'Horizontal run')))
+}
+export function pitchFromFactor(factor:number){
+ if(!Number.isFinite(factor)||factor<1)throw Error('Slope factor must be at least 1.')
+ return fromRadians(Math.acos(1/factor))
+}
+export function pitchMetrics(pitch:number,runMm:number,limits?:{minimum:number;maximum:number}){
+ const factor=slopeFactor(pitch)
+ if(limits){
+  slopeFactor(limits.minimum)
+  slopeFactor(limits.maximum)
+  if(pitch<limits.minimum||pitch>limits.maximum)throw Error('Pitch is outside the configured profile range.')
+ }
+ const run=mm(runMm,'Horizontal run')
+ return {factor,riseMm:Math.round(run*Math.tan(pitch*Math.PI/18000)),lengthMm:Math.round(run*factor)}
+}
