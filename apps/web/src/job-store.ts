@@ -654,3 +654,11 @@ export async function installEvidenceLocal(workspace:Workspace,record:ImageEvide
   await done;return installed
  }finally{db.close()}
 }
+
+export async function deferOutbox(workspace:Workspace,id:string,attempts:number,nextAttemptAt:number):Promise<void>{
+ const db=await openDatabase()
+ try{const tx=db.transaction(['outbox','syncMeta'],'readwrite',{durability:'strict'}),completion=committed(tx),binding=tx.objectStore('syncMeta').get('workspace'),outbox=tx.objectStore('outbox'),entry=outbox.get(id)
+ entry.onsuccess=()=>{if(!sameWorkspace(binding.result?.workspace??null,workspace)||entry.result?.state!=='pending'){tx.abort();return}outbox.put({...entry.result,attempts,nextAttemptAt})}
+ await completion
+ }finally{db.close()}
+}
