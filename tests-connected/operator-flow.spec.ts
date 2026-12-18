@@ -1,3 +1,5 @@
+import {applyCommercial,emptyCommercial} from '../packages/jobs/commercial.ts'
+import type {EstimateRevision} from '../packages/jobs/estimate.ts'
 import {deriveRoofTakeoff} from '../packages/jobs/roof-takeoff.ts'
 import {buildEstimate} from '../packages/jobs/estimate.ts'
 import type {TakeoffRevision} from '../packages/jobs/roof-takeoff.ts'
@@ -19,10 +21,17 @@ test('connected build gates records, binds the verified owner and transfers only
  const settings={coverWidthMm:762,blankAllowanceMm:50,cappingAllowanceBasisPoints:500}
  const takeoff:TakeoffRevision={id:'60000000-0000-4000-8000-000000000009',jobId:remote.job.id,measurementId:capture[0].rows[0].id,measurementRevision:1,revision:1,createdAt:'2026-12-17T00:00:00Z',status:'draft',algorithm:'convex-strip-v1',settings,result:deriveRoofTakeoff([plane],settings)!}
  const charges=[{description:'Fixture labour',quantity:2,unitRateCents:10000}]
- const estimate={...buildEstimate(takeoff,profile,charges,'none'),id:'80000000-0000-4000-8000-000000000009',jobId:remote.job.id,revision:1,createdAt:takeoff.createdAt,status:'draft',manualCharges:charges}
+ const estimate:EstimateRevision={...buildEstimate(takeoff,profile,charges,'none'),id:'80000000-0000-4000-8000-000000000009',jobId:remote.job.id,revision:1,createdAt:takeoff.createdAt,status:'draft',manualCharges:charges}
  // JSONB does not preserve input key order.
  const reorder=(value:any):any=>Array.isArray(value)?value.map(reorder):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,reorder(value[k])])):value
  const derived=[reorder({jobId:remote.job.id,takeoffs:[takeoff],estimates:[estimate]})]
+ const commercialContext={estimate,customerName:remote.customer.name,address:remote.property.address,business:shared[0].value.details,sourceCurrent:true}
+ const stamp='2026-12-18T00:00:00Z'
+ let ledger=applyCommercial(emptyCommercial(remote.job.id),{type:'quote',estimateId:estimate.id,scope:'Fixture scope',reviewed:true},{id:'90000000-0000-4000-8000-000000000001',at:stamp,context:commercialContext})
+ ledger=applyCommercial(ledger,{type:'accept',quoteId:ledger.quotes[0]!.id,reference:'Fixture acceptance'},{id:'90000000-0000-4000-8000-000000000002',at:stamp,context:commercialContext})
+ ledger=applyCommercial(ledger,{type:'invoice'},{id:'90000000-0000-4000-8000-000000000003',at:stamp,context:commercialContext})
+ ledger=applyCommercial(ledger,{type:'record-issued',number:'FIXTURE-SYNC-1'},{id:'90000000-0000-4000-8000-000000000004',at:stamp,context:commercialContext})
+ const commercial=[reorder(ledger)]
  const headers={'access-control-allow-origin':'*','access-control-allow-headers':'apikey,authorization,content-type','access-control-allow-methods':'POST,OPTIONS'}
  await page.route(origin+'/**',async route=>{
   const request=route.request(),url=new URL(request.url())
@@ -36,6 +45,8 @@ test('connected build gates records, binds the verified owner and transfers only
   if(url.pathname==='/rest/v1/rpc/read_capture_histories'){await route.fulfill({headers,json:capture});return}
   if(url.pathname==='/rest/v1/rpc/read_derived_histories'){await route.fulfill({headers,json:derived});return}
   if(url.pathname==='/rest/v1/rpc/put_derived_history'){const {p_history,p_expected}=request.postDataJSON();expect(reorder(p_expected)).toEqual(derived[0]);derived[0]=reorder(p_history);await route.fulfill({headers,json:{status:'applied'}});return}
+  if(url.pathname==='/rest/v1/rpc/read_commercial_histories'){await route.fulfill({headers,json:commercial});return}
+  if(url.pathname==='/rest/v1/rpc/put_commercial_history'){const {p_history,p_expected}=request.postDataJSON();expect(reorder(p_expected)).toEqual(commercial[0]);commercial[0]=reorder(p_history);await route.fulfill({headers,json:{status:'applied'}});return}
   if(url.pathname==='/auth/v1/logout'){await route.fulfill({status:204,headers});return}
   await route.fulfill({status:404,headers})
  })
@@ -112,4 +123,16 @@ test('connected build gates records, binds the verified owner and transfers only
  await expect(page.getByText(/Job sync complete/)).toBeVisible()
  expect(derived[0].estimates).toHaveLength(2)
  expect(derived[0].estimates[1].totalCents).toBe(estimate.totalCents+10000)
+ await page.getByText('Quotes, invoices & payments',{exact:true}).click()
+ await expect(page.getByText('Recorded invoice FIXTURE-SYNC-1',{exact:true})).toBeVisible()
+ await page.getByLabel('Payment received ($)',{exact:true}).fill('100')
+ await page.getByLabel('Payment reference',{exact:true}).fill('Fixture receipt')
+ await page.getByLabel('Received date',{exact:true}).fill('2026-12-18')
+ await page.getByRole('button',{name:'Record payment',exact:true}).click()
+ await expect(page.getByText('Payment recorded',{exact:true})).toBeVisible()
+ await page.getByRole('button',{name:'Sync jobs',exact:true}).click()
+ await expect(page.getByText(/Quotes\/invoices\/payments: 1 checked, 0 held/)).toBeVisible()
+ expect(commercial[0].payments).toHaveLength(1)
+ expect(commercial[0].payments[0].amountCents).toBe(10000)
+ expect(commercial[0].invoice.quote.estimate.totalCents).toBe(estimate.totalCents)
 })

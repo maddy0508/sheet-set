@@ -1,0 +1,40 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {applyCommercial,emptyCommercial,invoiceBalance} from './commercial.ts'
+import type {CommercialCommand,CommercialContext} from './commercial.ts'
+import {parseCommercialHistory,planCommercialSync,parseCommercialSnapshot} from './commercial-history.ts'
+const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
+const estimate={id:id(2),jobId:id(1),totalCents:11000} as CommercialContext['estimate']
+const context:CommercialContext={estimate,customerName:'Fixture',address:'Fixture Rd',business:{businessName:'Fixture Roofing',abn:'',address:'',email:'',phone:'',paymentDetails:'',invoiceTerms:''},sourceCurrent:true}
+let seq=10
+const step=(s:ReturnType<typeof emptyCommercial>,command:CommercialCommand)=>applyCommercial(s,command,{id:id(++seq),at:'2026-12-18T00:00:00Z',context})
+const q=step(emptyCommercial(id(1)),{type:'quote',estimateId:id(2),scope:'Roof',reviewed:true})
+const a=step(q,{type:'accept',quoteId:q.quotes[0]!.id,reference:'Email'})
+const i=step(a,{type:'invoice'})
+const issued=step(i,{type:'record-issued',number:'INV-1'})
+const payment={type:'payment' as const,amountCents:3000,reference:'Receipt 1',receivedDate:'2026-12-18'}
+const paid=step(issued,payment)
+test('replays immutable commercial snapshots and exact estimate source',()=>{
+ for(const s of [q,a,i,issued,paid])assert.deepEqual(parseCommercialHistory(s,[estimate!]),s)
+ assert.equal(invoiceBalance(paid).balanceCents,8000)
+ assert.throws(()=>parseCommercialHistory(paid,[]))
+ assert.throws(()=>parseCommercialHistory({...paid,revision:99},[estimate!]))
+ const tamper=structuredClone(paid);tamper.invoice!.quote.estimate.totalCents=1
+ assert.throws(()=>parseCommercialHistory(tamper,[estimate!]))
+ const over=structuredClone(paid);over.payments[0]!.amountCents=11001
+ assert.throws(()=>parseCommercialHistory(over,[estimate!]))
+ const noIssue={...paid,issued:undefined,revision:paid.revision-1}
+ assert.throws(()=>parseCommercialHistory(noIssue,[estimate!]))
+ assert.throws(()=>parseCommercialSnapshot([q,q]))
+})
+test('only exact prefix histories converge, without merging competing payment records',()=>{
+ assert.equal(planCommercialSync(null,q),'pull')
+ assert.equal(planCommercialSync(q,null),'push')
+ assert.equal(planCommercialSync(q,paid),'pull')
+ assert.equal(planCommercialSync(paid,q),'push')
+ assert.equal(planCommercialSync(paid,structuredClone(paid)),'match')
+ const concurrent=step(issued,{...payment,reference:'Receipt 2'})
+ assert.equal(planCommercialSync(paid,concurrent),'hold')
+ const revised=step(q,{type:'quote',estimateId:id(2),scope:'New scope',reviewed:true})
+ assert.equal(planCommercialSync(a,revised),'hold')
+})

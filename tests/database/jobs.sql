@@ -136,3 +136,32 @@ begin
  begin perform public.put_derived_history(jsonb_set(a,'{takeoffs,0,measurementId}','"missing"'),null); exception when invalid_parameter_value then null; end;
 end $$;
 reset role;
+
+select pg_temp.assert_true(not has_function_privilege('anon','public.read_commercial_histories()','EXECUTE'),'anonymous commercial read denied');
+select pg_temp.assert_true(not has_table_privilege('authenticated','sheet_set_private.commercial_histories','UPDATE'),'direct commercial update denied');
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+do $$
+declare
+ jid text:='40000000-0000-4000-8000-000000000001';
+ q jsonb; a jsonb; b jsonb; c jsonb; p jsonb;
+begin
+ q:=jsonb_build_object('id','90000000-0000-4000-8000-000000000001','revision',1,'createdAt','2026-12-18T00:00:00Z','estimate',public.read_derived_histories()#>'{0,estimates,0}','customerName','Fixture','address','Fixture Rd','business',jsonb_build_object('businessName','Fixture roofing','abn','','address','','email','','phone','','paymentDetails','','invoiceTerms',''),'scope','Fixture scope');
+ a:=jsonb_build_object('id',jid,'revision',1,'quotes',jsonb_build_array(q),'payments','[]'::jsonb);
+ perform pg_temp.assert_true(public.put_commercial_history(a,null)->>'status'='applied','first quote');
+ perform pg_temp.assert_true(public.put_commercial_history(a,null)->>'status'='applied','quote retry idempotent');
+ b:=a||jsonb_build_object('revision',4,'acceptance',jsonb_build_object('quoteId',q->>'id','reference','Email','recordedAt','2026-12-18T00:00:00Z'),'invoice',jsonb_build_object('id','90000000-0000-4000-8000-000000000002','quoteId',q->>'id','createdAt','2026-12-18T00:00:00Z','quote',q),'issued',jsonb_build_object('number','TEST-1','recordedAt','2026-12-18T00:00:00Z'));
+ perform pg_temp.assert_true(public.put_commercial_history(b,null)->>'status'='conflict','requires expected state');
+ perform pg_temp.assert_true(public.put_commercial_history(b,a)->>'status'='applied','accept and issue exact source');
+ p:='{"id":"90000000-0000-4000-8000-000000000003","amountCents":50,"reference":"Fixture receipt","receivedDate":"2026-12-18","recordedAt":"2026-12-18T00:00:00Z"}';
+ c:=b||jsonb_build_object('revision',5,'payments',jsonb_build_array(p));
+ begin perform public.put_commercial_history(jsonb_set(c,'{payments,0,amountCents}','111'),b);raise exception 'FAIL: overpayment accepted';exception when invalid_parameter_value then null;end;
+ perform pg_temp.assert_true(public.put_commercial_history(c,b)->>'status'='applied','record partial payment');
+ perform pg_temp.assert_true(public.put_commercial_history(c,b)->>'status'='applied','payment retry idempotent');
+ perform pg_temp.assert_true(public.put_commercial_history(b,c)->>'status'='conflict','no payment removal');
+ perform pg_temp.assert_true(public.put_commercial_history(jsonb_set(c,'{payments,0,reference}','"Different receipt"'),c)->>'status'='conflict','no payment rewrite');
+ perform pg_temp.assert_true(public.read_commercial_histories()->0=c,'exact ledger preserved');
+end $$;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+do $$ begin begin perform public.read_commercial_histories();raise exception 'FAIL: nonoperator commercial read';exception when insufficient_privilege then null;end;end $$;
+reset role;

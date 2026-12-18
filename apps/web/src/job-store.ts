@@ -1,3 +1,4 @@
+import {commercialEqual,parseCommercialHistory,planCommercialSync} from '../../../packages/jobs/commercial-history.ts'
 import {parseDerivedHistory,derivedEqual} from '../../../packages/jobs/derived-history.ts'
 import type {DerivedHistory} from '../../../packages/jobs/derived-history.ts'
 import {captureEqual,captureKey,parseCaptureHistory} from '../../../packages/jobs/capture-history.ts'
@@ -546,10 +547,10 @@ export async function appendCaptureLocal(workspace:Workspace,expected:CaptureHis
 export async function readDerivedLocal(workspace:Workspace){
  const db=await openDatabase()
  try{
-  const tx=db.transaction(['jobs','roofMeasurements','takeoffs','estimates','outbox','syncMeta'],'readonly'),jobs=tx.objectStore('jobs').getAll(),roofs=tx.objectStore('roofMeasurements').getAll(),takeoffs=tx.objectStore('takeoffs').getAll(),estimates=tx.objectStore('estimates').getAll(),entries=tx.objectStore('outbox').getAll(),binding=tx.objectStore('syncMeta').get('workspace')
+  const tx=db.transaction(['jobs','roofMeasurements','takeoffs','estimates','commercial','outbox','syncMeta'],'readonly'),jobs=tx.objectStore('jobs').getAll(),roofs=tx.objectStore('roofMeasurements').getAll(),takeoffs=tx.objectStore('takeoffs').getAll(),estimates=tx.objectStore('estimates').getAll(),commercial=tx.objectStore('commercial').getAll(),entries=tx.objectStore('outbox').getAll(),binding=tx.objectStore('syncMeta').get('workspace')
   await committed(tx)
   if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
-  return {jobs:(jobs.result as Job[]).map(j=>j.id),roofs:roofs.result as RoofMeasurementRevision[],takeoffs:takeoffs.result as TakeoffRevision[],estimates:estimates.result as EstimateRevision[],blocked:new Set((entries.result as OutboxEntry[]).filter(e=>e.state!=='applied').map(e=>e.mutation.job.id))}
+  return {jobs:(jobs.result as Job[]).map(j=>j.id),roofs:roofs.result as RoofMeasurementRevision[],takeoffs:takeoffs.result as TakeoffRevision[],estimates:estimates.result as EstimateRevision[],commercial:commercial.result as CommercialState[],blocked:new Set((entries.result as OutboxEntry[]).filter(e=>e.state!=='applied').map(e=>e.mutation.job.id))}
  }finally{db.close()}
 }
 export async function appendDerivedLocal(workspace:Workspace,expected:DerivedHistory|null,remote:DerivedHistory):Promise<boolean>{
@@ -570,6 +571,28 @@ export async function appendDerivedLocal(workspace:Workspace,expected:DerivedHis
     for(const r of additionsT)t.add(r)
     for(const r of additionsE)e.add(r)
     applied=true
+   }catch{tx.abort()}
+  }
+  await done;return applied
+ }finally{db.close()}
+}
+
+export async function appendCommercialLocal(workspace:Workspace,expected:CommercialState|null,remote:CommercialState):Promise<boolean>{
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['jobs','estimates','takeoffs','roofMeasurements','commercial','outbox','syncMeta'],'readwrite',{durability:'strict'}),done=committed(tx),store=tx.objectStore('commercial'),all=store.getAll(),job=tx.objectStore('jobs').get(remote.id),estimates=tx.objectStore('estimates').getAll(),takeoffs=tx.objectStore('takeoffs').getAll(),roofs=tx.objectStore('roofMeasurements').getAll(),entries=tx.objectStore('outbox').getAll(),binding=tx.objectStore('syncMeta').get('workspace')
+  let applied=false
+  binding.onsuccess=()=>{
+   try{
+    if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
+    if(!job.result||(entries.result as OutboxEntry[]).some(e=>e.state!=='applied'&&e.mutation.job.id===remote.id))return
+    const rows=all.result as CommercialState[],current=rows.find(r=>r.id===remote.id)??null
+    if(!commercialEqual(current,expected)||planCommercialSync(current,remote)!=='pull')return
+    const group={jobId:remote.id,takeoffs:(takeoffs.result as TakeoffRevision[]).filter(r=>r.jobId===remote.id).sort((a,b)=>a.revision-b.revision),estimates:(estimates.result as EstimateRevision[]).filter(r=>r.jobId===remote.id).sort((a,b)=>a.revision-b.revision)}
+    const validated=parseDerivedHistory(group,roofs.result as RoofMeasurementRevision[])
+    parseCommercialHistory(remote,validated.estimates)
+    if(remote.issued&&rows.some(r=>r.id!==remote.id&&r.issued?.number.toLowerCase()===remote.issued?.number.toLowerCase()))return
+    store.put(remote);applied=true
    }catch{tx.abort()}
   }
   await done;return applied
