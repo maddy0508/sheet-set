@@ -5,7 +5,7 @@ import {parseVertices,parsePitch} from '../../../packages/jobs/roof-geometry.ts'
 import type {PointMm,RoofMeasurementRevision} from '../../../packages/jobs/roof-geometry.ts'
 import {measureRoof} from '../../../packages/jobs/roof-model.ts'
 import type {RoofPlane,RoofTotals} from '../../../packages/jobs/roof-model.ts'
-import {listRoofMeasurements,saveRoofMeasurement} from './job-store'
+import {listRoofMeasurements,saveRoofMeasurement,roofChangeChannel} from './job-store'
 import {DraftTakeoff} from './draft-takeoff'
 import {AutomaticTakeoff} from './automatic-takeoff'
 import {ImportRoofProposal} from './import-roof-proposal'
@@ -47,6 +47,23 @@ export function RoofMeasurement({jobId,onDirty,runRoofAi}:{jobId:string;onDirty:
   listRoofMeasurements(jobId).then(rows=>{if(active){setHistory(rows);restore(rows[0]);setLoadError(false)}},()=>{if(active)setLoadError(true)})
   return()=>{active=false}
  },[jobId,attempt])
+ const [freshness,setFreshness]=useState<'current'|'stale'|'unknown'>('current')
+ useEffect(()=>{
+  if(!history)return
+  let generation=0
+  async function check(){
+   const request=++generation
+   try{
+    const rows=await listRoofMeasurements(jobId)
+    if(request===generation)setFreshness(rows[0]?.id===latest?.id?'current':'stale')
+   }catch{if(request===generation)setFreshness('unknown')}
+  }
+  let channel:BroadcastChannel|undefined
+  try{channel=new BroadcastChannel(roofChangeChannel);channel.onmessage=check}catch{/* focus fallback */}
+  window.addEventListener('focus',check)
+  void check()
+  return ()=>{generation++;channel?.close();window.removeEventListener('focus',check)}
+ },[jobId,history])
  useEffect(()=>{onDirty(dirty||busy);return()=>onDirty(false)},[dirty,busy,onDirty])
  useEffect(()=>{if(!dirty&&!busy)return;const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=''};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[dirty,busy])
  let planes:RoofPlane[]|null=null,result:RoofTotals|null=null,model3d:Roof3d|null=null,validation=''
@@ -56,7 +73,7 @@ export function RoofMeasurement({jobId,onDirty,runRoofAi}:{jobId:string;onDirty:
  }
  function change(patch:Partial<Input>){setInputs(rows=>rows.map((p,i)=>i===selected?{...p,...patch}:p));setMessage('')}
  async function save(){
-  if(!planes||!result||!history||running.current)return
+  if(freshness!=='current'||!planes||!result||!history||running.current)return
   running.current=true;setBusy(true);setError('');setMessage('')
   try{const next=await saveRoofMeasurement(jobId,latest?.revision??0,planes,imageEvidenceId,proposalJson,aiOutline);setHistory([next,...history]);restore(next);setMessage('Measurement revision '+next.revision+' saved on this device')}
   catch(cause){setError(cause instanceof Error?cause.message:'Measurement could not be saved.')}
@@ -64,6 +81,7 @@ export function RoofMeasurement({jobId,onDirty,runRoofAi}:{jobId:string;onDirty:
  }
  return <section className="panel detail roof-measurement">
   <h2>Roof measurement</h2>
+  {freshness!=='current'&&<p role="alert">{freshness==='stale'?'A newer roof revision is saved.':'Could not verify the latest roof revision.'} This view retains your edits. Reopen the job before using the takeoff, estimate or quote.</p>}
   <p className="storage-status">{proposalJson?'Imported 3D geometry · '+parseModelProposal(proposalJson).evidence.sourceName+' · Editable proposal':imageEvidenceId?(aiOutline?'Calibrated image geometry · AI-assisted draft':'Calibrated image geometry · Local image frame'):'Manual field input · Local millimetres'} · Draft only</p>
   <p>Enter each plane's horizontal plan vertices in boundary order, using one common local X, Y reference for the entire roof. Split shared edges at matching vertices. Do not repeat the closing vertex. Enter known pitch separately for each plane.</p>
   {loadError?<><p role="alert">Measurement history could not be loaded.</p><button onClick={()=>{setLoadError(false);retry(n=>n+1)}}>Retry measurements</button></>:history===null?<p role="status">Loading measurement history…</p>:<>
@@ -81,12 +99,12 @@ export function RoofMeasurement({jobId,onDirty,runRoofAi}:{jobId:string;onDirty:
     {result&&planes&&<GeometryReview key={JSON.stringify([selected,current,imageEvidenceId])} index={selected} plane={planes[selected]!} measurement={result.measurements[selected]!} source={imageEvidenceId?'Image '+imageEvidenceId:proposalJson?'Imported model':'Manual field entry'}/>}
     {result&&(model3d?<Roof3dPreview model={model3d}/>:<p className="muted">3D preview requires known pitch, fall direction and first-vertex elevation for every plane.</p>)}
     <p role="status">{message||(dirty?'Unsaved measurement changes':'')}</p>{error&&<p role="alert">{error}</p>}
-    <div className="actions"><button disabled={!dirty} onClick={()=>{restore(latest);setMessage('');setError('')}}>Discard measurement edits</button><button className="primary" disabled={!dirty||!result} onClick={()=>void save()}>Save measurement draft</button></div>
+    <div className="actions"><button disabled={!dirty} onClick={()=>{restore(latest);setMessage('');setError('')}}>Discard measurement edits</button><button className="primary" disabled={freshness!=='current'||!dirty||!result} onClick={()=>void save()}>Save measurement draft</button></div>
     {history.length>0&&<><h3>Measurement history</h3><ul>{history.map(row=><li key={row.id}>Revision {row.revision} · {fmt(row.roofTotals?.planAreaMm2??row.measurement.planAreaMm2)} plan area {row.id!==latest?.id&&<button onClick={()=>{if(!dirty||window.confirm('Replace unsaved edits with previous revision?')){restore(row);setMessage('Previous revision loaded for editing; save creates a new revision.')}}}>Restore revision {row.revision}</button>}</li>)}</ul></>}
    </fieldset>
-   <p className="muted">Not for manufacture. Geometry is not yet synchronised to the server. Automatic draft edge classification and stock layout require complete 3D geometry.</p>
+   <p className="muted">Not for manufacture. Use Sync jobs in a connected workspace to transfer saved geometry. Automatic draft edge classification and stock layout require complete 3D geometry.</p>
   </>}
-  <AutomaticTakeoff jobId={jobId} measurement={latest} geometryDirty={dirty||busy}/>
+  <AutomaticTakeoff jobId={jobId} measurement={latest} geometryDirty={dirty||busy||freshness!=='current'}/>
   <DraftTakeoff/>
  </section>
 }

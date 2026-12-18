@@ -259,6 +259,15 @@ export async function listRoofMeasurements(jobId:string):Promise<RoofMeasurement
     return (request.result as RoofMeasurementRevision[]).filter(row=>row.jobId===jobId).sort((a,b)=>b.revision-a.revision)
   }finally{db.close()}
 }
+export const roofChangeChannel='sheet-set-roof-revisions'
+function announceRoofChange(){
+ // Notifications are advisory. Only committed IndexedDB records determine freshness.
+ try{
+  const channel=new BroadcastChannel(roofChangeChannel)
+  channel.postMessage('changed')
+  channel.close()
+ }catch{/* Browsers without BroadcastChannel recheck on focus. */}
+}
 export async function saveRoofMeasurement(jobId:string,expectedRevision:number,planes:RoofPlane[],imageEvidenceId?:string,proposalJson?:string,aiOutline?:AiOutlineReference):Promise<RoofMeasurementRevision>{
   if(aiOutline&&!imageEvidenceId)throw Error('AI outline requires its original image evidence.')
   if(imageEvidenceId&&proposalJson)throw Error('Only one source frame per measurement revision.')
@@ -283,6 +292,7 @@ export async function saveRoofMeasurement(jobId:string,expectedRevision:number,p
       measurements.add(record)
     }
     try{await completion}catch(error){if(conflict)throw Error('Job or measurement revision changed. Reopen the job before saving.');throw error}
+    announceRoofChange()
     return record
   }finally{db.close()}
 }
@@ -560,7 +570,9 @@ export async function appendCaptureLocal(workspace:Workspace,expected:CaptureHis
     applied=true
    }catch{tx.abort()}
   }
-  await done;return applied
+  await done
+  if(applied&&remote.kind==='roof')announceRoofChange()
+  return applied
  }finally{db.close()}
 }
 
