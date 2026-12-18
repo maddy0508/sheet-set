@@ -16,6 +16,7 @@ export interface ReplayDependencies {
   send:(m:JobMutation)=>Promise<SyncOutcome>
   record:(id:string,outcome:RecordedOutcome)=>Promise<void>
 }
+export function retryDelay(attempt:number,random=Math.random()){return Math.floor(Math.min(300000,1000*2**Math.min(20,Math.max(0,attempt-1)))*(0.5+0.5*Math.max(0,Math.min(1,random))))}
 export async function replayOutbox(deps:ReplayDependencies):Promise<'complete'|'retry'|'auth'> {
   const snapshot=await deps.read()
   if (!sameWorkspace(snapshot.workspace,deps.workspace)) throw Error('Local workspace does not match authenticated operator and project.')
