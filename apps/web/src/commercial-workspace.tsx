@@ -1,4 +1,5 @@
-import {useEffect,useRef,useState} from 'react'
+import {OpenCommercial} from './commercial-actions'
+import {useContext,useEffect,useRef,useState} from 'react'
 import {invoiceBalance} from '../../../packages/jobs/commercial.ts'
 import type {CommercialState,CommercialCommand,QuoteSnapshot} from '../../../packages/jobs/commercial.ts'
 import type {EstimateRevision} from '../../../packages/jobs/estimate.ts'
@@ -11,7 +12,17 @@ function Snapshot({quote}:{quote:QuoteSnapshot}){
 }
 export function CommercialWorkspace({jobId,estimate,blocked}:{jobId:string;estimate?:EstimateRevision;blocked:boolean}){
  const [state,setState]=useState<CommercialState|null>(null),[scope,setScope]=useState(''),[reviewed,setReviewed]=useState(false),[acceptance,setAcceptance]=useState(''),[invoiceNumber,setInvoiceNumber]=useState(''),[amount,setAmount]=useState(''),[reference,setReference]=useState(''),[received,setReceived]=useState(''),[message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false)
+ const openOnEntry=useContext(OpenCommercial)
+ const panel=useRef<HTMLDetailsElement>(null)
  const running=useRef(false)
+ useEffect(()=>{
+  if(!openOnEntry||!panel.current)return
+  for(let el:HTMLElement|null=panel.current;el;el=el.parentElement){
+   if(el instanceof HTMLDetailsElement)el.open=true
+  }
+  panel.current.querySelector('summary')?.focus()
+  panel.current.scrollIntoView({block:'start'})
+ },[openOnEntry])
  useEffect(()=>{let active=true;readCommercial(jobId).then(s=>{if(active)setState(s)},()=>{if(active)setError('Commercial records could not be loaded.')});return()=>{active=false}},[jobId])
  const latest=state?.quotes.at(-1)
  const balance=state?invoiceBalance(state):null
@@ -23,7 +34,7 @@ export function CommercialWorkspace({jobId,estimate,blocked}:{jobId:string;estim
  function pay(){
   try{const cents=parseRate(amount);if(cents===null)throw Error('Enter payment amount.');void run({type:'payment',amountCents:cents,reference,receivedDate:received},'Payment recorded')}catch(e){setError(e instanceof Error?e.message:'Invalid payment.')}
  }
- return <details className="draft-takeoff"><summary>Quotes, invoices & payments</summary><p>Internal records only. Quote and invoice snapshots retain the agreed amounts and identity. This does not send documents, issue tax invoices or move money. One accepted quote and one invoice per job; variations, reversals and credits are not yet supported.</p>
+ return <details ref={panel} className="draft-takeoff"><summary>Quotes, invoices & payments</summary><p>Internal records only. Quote and invoice snapshots retain the agreed amounts and identity. This does not send documents, issue tax invoices or move money. One accepted quote and one invoice per job; variations, reversals and credits are not yet supported.</p>
  {!state?<p>Loading commercial records…</p>:<fieldset disabled={busy}>
  {!state.acceptance&&<><h3>New quote draft</h3><p>{estimate?'Source estimate revision '+estimate.revision+' · '+money(estimate.totalCents):'Save an estimate first.'}</p><div className="field"><label htmlFor="quote-scope">Reviewed quote scope</label><textarea id="quote-scope" value={scope} onChange={e=>setScope(e.target.value)} maxLength={4000}/></div><label className="check-field"><input type="checkbox" checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/> I have reviewed the geometry, rates, exclusions and scope for this draft.</label><button type="button" disabled={!estimate||blocked||!reviewed||!scope.trim()} onClick={()=>{if(estimate)void run({type:'quote',estimateId:estimate.id,scope,reviewed},'Quote draft saved')}}>Save quote draft</button>{blocked&&<p>Save current estimate inputs before creating a new quote.</p>}</>}
  {latest&&<><h3>Quote history</h3>{state.quotes.map(q=><details key={q.id} open={q.id===latest.id}><summary>Quote revision {q.revision} · {money(q.estimate.totalCents)}</summary><Snapshot quote={q}/><DraftDocumentPreview quote={q} kind="quote"/></details>)}</>}

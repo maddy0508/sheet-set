@@ -8,6 +8,7 @@ import { prepareJob, prepareJobUpdate, duplicateCandidates } from '../../../pack
 import type { JobErrors, JobInput, JobRecord, JobStatus } from '../../../packages/jobs/jobs'
 import {isUnacknowledged} from '../../../packages/jobs/sync.ts'
 import { listJobs, saveJob, readDraft, writeDraft, updateJob, readOutbox } from './job-store'
+import {CommercialActions,OpenCommercial} from './commercial-actions'
 import {ConflictReview} from './conflict-review'
 import { Settings } from './settings'
 import { RoofMeasurement } from './roof-measurement'
@@ -24,7 +25,7 @@ const emptyInput: JobInput = { customerName: '', address: '', notes: '' }
 const statuses: JobStatus[] = ['draft', 'active', 'completed', 'archived']
 const statusLabel = (status: JobStatus) => status[0]!.toUpperCase() + status.slice(1)
 
-type Screen = { name: 'dashboard' | 'jobs' | 'maps' | 'settings' | 'new' } | { name: 'detail'; record: JobRecord }
+type Screen = { name: 'dashboard' | 'jobs' | 'maps' | 'settings' | 'new' } | { name: 'detail'; record: JobRecord; commercial?:boolean }
 type Records = { state: 'loading' | 'error' } | { state: 'ready'; rows: JobRecord[] }
 
 function App({connected}:{connected?:ConnectedControls}) {
@@ -152,6 +153,7 @@ function App({connected}:{connected?:ConnectedControls}) {
             <p className="storage-status">{connected ? 'Connected workspace · Job records sync' : 'Device records only · Server sync not connected'}{pendingCount !== null && <> · {pendingCount} pending changes</>}{conflictCount>0 && <> · {conflictCount} require review</>}</p>
             {connected&&<ConflictReview workspace={connected.workspace} version={connected.syncVersion+loadAttempt} busy={connected.busy} onResolved={()=>retryLoad(n=>n+1)}/>}
             <div className="metric-grid">{statuses.filter(status => status !== 'archived').map(status => <button key={status} className="panel metric" onClick={() => {setQuery('');setStatusFilter(status);setShowArchived(false);resetDates();setScreen({name:'jobs'})}}><span>{statusLabel(status)} jobs</span><strong>{rows.filter(row => row.job.status === status).length}</strong></button>)}</div>
+            {lookup==='ready'&&<CommercialActions rows={visible} summaries={summaries} onOpen={record=>setScreen({name:'detail',record,commercial:true})}/>}
             <section className="panel"><h2 className="panel-title">Recent jobs</h2>{rows.filter(row => row.job.status !== 'archived').length === 0 ? <p className="empty">No jobs yet</p> : <ul className="job-list">{rows.filter(row => row.job.status !== 'archived').slice(0,5).map(record => <li key={record.job.id}><button className="job-row" onClick={() => setScreen({name:'detail',record})}><span><strong>{record.property.address}</strong><span className="customer">{record.customer.name}</span></span><span className="status">{statusLabel(record.job.status)}</span></button></li>)}</ul>}</section>
           </>}
         </>}
@@ -255,7 +257,7 @@ function App({connected}:{connected?:ConnectedControls}) {
               </dl>
             </div>
             <div className="panel detail"><button onClick={()=>{if(measurementDirty&&!window.confirm('Discard unsaved measurement changes?'))return;setMapJobId(screen.record.job.id);setScreen({name:'maps'})}}>Locate property on map</button></div>
-            <RoofMeasurement key={screen.record.job.id} jobId={screen.record.job.id} onDirty={setMeasurementDirty} runRoofAi={connected?.runRoofAi} />
+            <OpenCommercial.Provider value={!!screen.commercial}><RoofMeasurement key={screen.record.job.id} jobId={screen.record.job.id} onDirty={setMeasurementDirty} runRoofAi={connected?.runRoofAi} /></OpenCommercial.Provider>
             <JobEditor key={screen.record.job.id + ':' + (screen.record.job.revision ?? 0)} record={screen.record} rows={rows} onSaved={record => jobSaved(record, false)} />
           </>
         )}
