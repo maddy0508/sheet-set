@@ -1,3 +1,5 @@
+import {parseDerivedHistory,derivedEqual} from '../../../packages/jobs/derived-history.ts'
+import type {DerivedHistory} from '../../../packages/jobs/derived-history.ts'
 import {captureEqual,captureKey,parseCaptureHistory} from '../../../packages/jobs/capture-history.ts'
 import type {CaptureHistory} from '../../../packages/jobs/capture-history.ts'
 import {parseSharedRecord,recordEqual,recordKey} from '../../../packages/jobs/shared-records.ts'
@@ -534,6 +536,39 @@ export async function appendCaptureLocal(workspace:Workspace,expected:CaptureHis
     const additions=remote.rows.slice(rows.length)
     if(additions.some(r=>ids.has(r.id)))return
     for(const r of additions)store.add(r)
+    applied=true
+   }catch{tx.abort()}
+  }
+  await done;return applied
+ }finally{db.close()}
+}
+
+export async function readDerivedLocal(workspace:Workspace){
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['jobs','roofMeasurements','takeoffs','estimates','outbox','syncMeta'],'readonly'),jobs=tx.objectStore('jobs').getAll(),roofs=tx.objectStore('roofMeasurements').getAll(),takeoffs=tx.objectStore('takeoffs').getAll(),estimates=tx.objectStore('estimates').getAll(),entries=tx.objectStore('outbox').getAll(),binding=tx.objectStore('syncMeta').get('workspace')
+  await committed(tx)
+  if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
+  return {jobs:(jobs.result as Job[]).map(j=>j.id),roofs:roofs.result as RoofMeasurementRevision[],takeoffs:takeoffs.result as TakeoffRevision[],estimates:estimates.result as EstimateRevision[],blocked:new Set((entries.result as OutboxEntry[]).filter(e=>e.state!=='applied').map(e=>e.mutation.job.id))}
+ }finally{db.close()}
+}
+export async function appendDerivedLocal(workspace:Workspace,expected:DerivedHistory|null,remote:DerivedHistory):Promise<boolean>{
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['jobs','roofMeasurements','takeoffs','estimates','outbox','syncMeta'],'readwrite',{durability:'strict'}),done=committed(tx),t=tx.objectStore('takeoffs'),e=tx.objectStore('estimates'),allT=t.getAll(),allE=e.getAll(),roofs=tx.objectStore('roofMeasurements').getAll(),job=tx.objectStore('jobs').get(remote.jobId),entries=tx.objectStore('outbox').getAll(),binding=tx.objectStore('syncMeta').get('workspace')
+  let applied=false
+  binding.onsuccess=()=>{
+   try{
+    if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
+    if(!job.result||(entries.result as OutboxEntry[]).some(e=>e.state!=='applied'&&e.mutation.job.id===remote.jobId))return
+    const ts=(allT.result as TakeoffRevision[]).filter(r=>r.jobId===remote.jobId).sort((a,b)=>a.revision-b.revision),es=(allE.result as EstimateRevision[]).filter(r=>r.jobId===remote.jobId).sort((a,b)=>a.revision-b.revision)
+    const local=ts.length||es.length?{jobId:remote.jobId,takeoffs:ts,estimates:es}:null
+    if(!derivedEqual(local,expected))return
+    parseDerivedHistory(remote,roofs.result as RoofMeasurementRevision[])
+    const additionsT=remote.takeoffs.slice(ts.length),additionsE=remote.estimates.slice(es.length)
+    if(additionsT.some(r=>(allT.result as TakeoffRevision[]).some(v=>v.id===r.id))||additionsE.some(r=>(allE.result as EstimateRevision[]).some(v=>v.id===r.id)))return
+    for(const r of additionsT)t.add(r)
+    for(const r of additionsE)e.add(r)
     applied=true
    }catch{tx.abort()}
   }
