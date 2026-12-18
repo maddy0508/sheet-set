@@ -45,6 +45,7 @@ test('connected build gates records, binds the verified owner and transfers only
   if(url.pathname==='/rest/v1/rpc/read_capture_histories'){await route.fulfill({headers,json:capture});return}
   if(url.pathname==='/rest/v1/rpc/read_derived_histories'){await route.fulfill({headers,json:derived});return}
   if(url.pathname==='/rest/v1/rpc/put_derived_history'){const {p_history,p_expected}=request.postDataJSON();expect(reorder(p_expected)).toEqual(derived[0]);derived[0]=reorder(p_history);await route.fulfill({headers,json:{status:'applied'}});return}
+  if(url.pathname==='/rest/v1/rpc/read_invoice_template'){await route.fulfill({headers,json:null});return}
   if(url.pathname==='/rest/v1/rpc/read_commercial_histories'){await route.fulfill({headers,json:commercial});return}
   if(url.pathname==='/rest/v1/rpc/put_commercial_history'){const {p_history,p_expected}=request.postDataJSON();expect(reorder(p_expected)).toEqual(commercial[0]);commercial[0]=reorder(p_history);await route.fulfill({headers,json:{status:'applied'}});return}
   if(url.pathname==='/auth/v1/logout'){await route.fulfill({status:204,headers});return}

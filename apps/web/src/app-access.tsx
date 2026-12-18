@@ -105,7 +105,7 @@ function HostedAccess({render}:{render:(controls:ConnectedControls)=>ReactNode})
       setSyncVersion(v=>v+1)
       if(result.outcome==='auth'){setSession(null);setMessage('Session rejected. Sign in again.')}
       else if(result.outcome==='retry')setMessage('Sync interrupted. Pending changes retained; retry when connected.')
-      else setMessage('Job sync complete. '+result.received+' server jobs checked; '+result.held+' held for review. Settings/catalogue: '+result.sharedSynced+' checked, '+result.sharedHeld+' held for review. Manual roof/location histories: '+result.captureSynced+' checked, '+result.captureHeld+' held. Takeoff/estimate histories: '+result.derivedSynced+' checked, '+result.derivedHeld+' held. Quotes/invoices/payments: '+result.commercialSynced+' checked, '+result.commercialHeld+' held. Reopen a job to refresh synced records. Conflicting records retained.')
+      else setMessage('Job sync complete. '+result.received+' server jobs checked; '+result.held+' held for review. Settings/catalogue: '+result.sharedSynced+' checked, '+result.sharedHeld+' held for review. Manual roof/location histories: '+result.captureSynced+' checked, '+result.captureHeld+' held. Takeoff/estimate histories: '+result.derivedSynced+' checked, '+result.derivedHeld+' held. Quotes/invoices/payments: '+result.commercialSynced+' checked, '+result.commercialHeld+' held. Original invoice template: '+result.invoiceTemplateStatus+'. Reopen a job to refresh synced records. Conflicting records retained.')
     }catch{if(operation.current===generation)setMessage('Sync unavailable. Saved changes retained.')}
     finally{running.current=false;setBusy(false)}
   }

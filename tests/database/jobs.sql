@@ -177,3 +177,20 @@ do $$ declare prior jsonb; next jsonb; row jsonb; begin
  perform pg_temp.assert_true(public.put_capture_history(next,prior)->>'status'='applied','national locator retry idempotent');
 end $$;
 reset role;
+
+select pg_temp.assert_true(not has_function_privilege('anon','public.read_invoice_template()','EXECUTE'),'anonymous template read denied');
+select pg_temp.assert_true(not has_function_privilege('anon','public.put_invoice_template(text)','EXECUTE'),'anonymous template write denied');
+select pg_temp.assert_true(not has_table_privilege('authenticated','sheet_set_private.invoice_template','INSERT'),'direct artwork insert denied');
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+select pg_temp.assert_true(public.read_invoice_template() is null,'initial template empty');
+do $$ begin
+ begin perform public.put_invoice_template('wrong');raise exception 'FAIL: malformed template';exception when invalid_parameter_value then null;end;
+ begin perform public.put_invoice_template(replace(encode(decode(repeat('00',31174),'hex'),'base64'),chr(10),''));raise exception 'FAIL: substituted template';exception when invalid_parameter_value then null;end;
+end $$;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+do $$ begin
+ begin perform public.read_invoice_template();raise exception 'FAIL: nonoperator template read';exception when insufficient_privilege then null;end;
+ begin perform public.put_invoice_template('wrong');raise exception 'FAIL: nonoperator template write';exception when insufficient_privilege then null;end;
+end $$;
+reset role;

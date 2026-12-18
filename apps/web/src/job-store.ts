@@ -598,3 +598,29 @@ export async function appendCommercialLocal(workspace:Workspace,expected:Commerc
   await done;return applied
  }finally{db.close()}
 }
+
+export async function readBoundInvoiceTemplate(workspace:Workspace):Promise<InvoiceTemplate|null>{
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['settings','syncMeta'],'readonly'),binding=tx.objectStore('syncMeta').get('workspace'),req=tx.objectStore('settings').get('invoice-template')
+  await committed(tx)
+  if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
+  return req.result??null
+ }finally{db.close()}
+}
+export async function installBoundInvoiceTemplate(workspace:Workspace,template:InvoiceTemplate):Promise<boolean>{
+ if(template.id!=='invoice-template'||template.sha256!==invoiceTemplateSha256||!Number.isFinite(Date.parse(template.importedAt)))throw Error('Invalid invoice artwork metadata.')
+ const blob=await verifyInvoiceBackground(template.blob)
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['settings','syncMeta'],'readwrite',{durability:'strict'}),done=committed(tx),store=tx.objectStore('settings'),binding=tx.objectStore('syncMeta').get('workspace'),current=store.get('invoice-template')
+  let installed=false
+  current.onsuccess=()=>{try{
+   if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
+   if(current.result)return
+   store.add({...template,blob});installed=true
+  }catch{tx.abort()}}
+  await done
+  return installed
+ }finally{db.close()}
+}
