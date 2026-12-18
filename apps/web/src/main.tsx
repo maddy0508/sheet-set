@@ -91,7 +91,7 @@ function App({connected}:{connected?:ConnectedControls}) {
 
   return (
     <>
-      <header className="topbar">
+      <header className={screen.name==='maps'?'topbar map-header':'topbar'}>
         <div className="topbar-inner">
           <img className="brand-logo" src={`${import.meta.env.BASE_URL}assets/sheet-set-logo.webp`} alt="Sheet Set" width={165} height={80} />
           {(screen.name === 'dashboard' || screen.name === 'jobs' || screen.name === 'maps' || screen.name === 'settings') && <nav aria-label="Main navigation">
@@ -102,10 +102,11 @@ function App({connected}:{connected?:ConnectedControls}) {
           </nav>}
           <div className="connection" role="status"><span>{connection.online ? 'Online' : 'Offline'}</span><span>{connection.shell}</span></div>
         </div>
+        {screen.name==='maps'&&connected&&<div className="map-sync-bar" aria-label="Server connection"><button disabled={connected.busy||!connection.online||mapDirty} onClick={connected.sync}>Sync jobs</button><button disabled={connected.busy||mapDirty} onClick={connected.signOut}>Sign out</button>{connected.message&&<span role="status">{connected.message}</span>}</div>}
       </header>
-      <main>
-        {connected && <section className="panel detail sync-panel" aria-label="Server connection"><p>Verified operator · Jobs, settings & manual measurements sync</p><div className="actions"><button disabled={connected.busy || !connection.online || settingsDirty || measurementDirty || mapDirty} onClick={connected.sync}>Sync jobs</button><button disabled={connected.busy} onClick={connected.signOut}>Sign out</button></div>{connected.message && <p role="status">{connected.message}</p>}</section>}
-        {screen.name === 'maps' && <><h1 className="section-title" ref={heading} tabIndex={-1}>Maps</h1><Suspense fallback={<p role="status">Loading Maps…</p>}><MapsWorkspace rows={rows} initialJobId={mapJobId} online={connection.online} onDirty={setMapDirty} onOpenJob={record=>{if(mapDirty&&!window.confirm('Discard unconfirmed property location?'))return;setScreen({name:'detail',record})}} onNewJob={()=>setScreen({name:'new'})}/></Suspense></>}
+      <main className={screen.name==='maps'?'map-screen':undefined}>
+        {connected && screen.name!=='maps' && <section className="panel detail sync-panel" aria-label="Server connection"><p>Verified operator · Jobs, settings, measurements, takeoffs & estimates sync</p><div className="actions"><button disabled={connected.busy || !connection.online || settingsDirty || measurementDirty || mapDirty} onClick={connected.sync}>Sync jobs</button><button disabled={connected.busy} onClick={connected.signOut}>Sign out</button></div>{connected.message && <p role="status">{connected.message}</p>}</section>}
+        {screen.name === 'maps' && <><h1 className="map-heading" ref={heading} tabIndex={-1}>Maps</h1><Suspense fallback={<p role="status">Loading Maps…</p>}><MapsWorkspace key={connected?.syncVersion??0} rows={rows} initialJobId={mapJobId} online={connection.online} onDirty={setMapDirty} onOpenJob={record=>{if(mapDirty&&!window.confirm('Discard unconfirmed property location?'))return;setScreen({name:'detail',record})}} onNewJob={()=>setScreen({name:'new'})}/></Suspense></>}
         {screen.name === 'settings' && <><h1 className="section-title" ref={heading} tabIndex={-1}>Settings</h1><fieldset disabled={connected?.busy}><Settings key={connected?.syncVersion??0} connected={!!connected} onDirty={setSettingsDirty} /></fieldset></>}
         {screen.name === 'dashboard' && <>
           <div className="page-heading"><h1 ref={heading} tabIndex={-1}>Dashboard</h1><button className="primary" disabled={records.state !== 'ready'} onClick={() => setScreen({ name: 'new' })}>{draft ? 'Resume draft' : 'New job'}</button></div>

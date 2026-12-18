@@ -187,3 +187,51 @@ h1,h2{color:#edf5f7;text-shadow:0 1px 1px #0004}
 @media(max-width:819px){.topbar-inner{padding:10px 16px;gap:8px}.topbar .brand-logo{width:116px;height:56px}.topbar nav{gap:4px}.topbar nav button{letter-spacing:.035em}.connection{font-size:10px}.sync-panel{margin-bottom:16px}.sync-panel>p{flex-basis:100%}.sync-panel>.actions{width:100%;justify-content:flex-end}main{padding-top:16px}}
 
 .topbar nav button:not([aria-current]){background:transparent!important;box-shadow:none!important}
+
+/* Maps is a viewport-sized workspace. The locator and search float over the map. */
+#root:has(.map-screen){height:100vh;height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.map-header{flex:none}
+#root:has(.map-screen) .map-header nav{position:static;width:auto;height:auto;padding:0;flex-direction:row;flex-wrap:wrap;background:none;border:0}
+#root:has(.map-screen) main.map-screen{position:relative;flex:1;min-height:0;width:100%;max-width:none;margin:0;padding:0;overflow:hidden}
+.map-heading{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.map-sync-bar{display:flex;align-items:center;gap:8px;padding:0 16px 6px;flex-wrap:wrap}
+.map-sync-bar button{min-height:32px;padding:3px 10px;font-size:11px}
+.map-sync-bar span{font-size:11px;max-height:32px;overflow:auto;flex:1;min-width:120px}
+.map-screen .maps-layout{position:absolute;inset:0;display:block}
+.map-screen .map-viewport{position:absolute;inset:0;padding:0;background:#102028}
+.map-screen .map-canvas{width:100%;height:100%;min-height:0}
+.map-status{position:absolute;bottom:8px;left:8px;max-width:min(490px,calc(100% - 90px));z-index:1;background:#102028e8;color:#fff;border-radius:6px;padding:6px 10px}
+.map-status p{margin:0;font-size:11px;line-height:1.4}
+.map-status .storage-status{color:#e6eef5}
+.map-status button{margin-top:6px;min-height:32px;font-size:11px}
+.map-search-overlay{position:absolute;top:12px;left:12px;width:min(480px,calc(100% - 78px));z-index:2;padding:12px;background:#102028f2}
+.map-address-search>div{display:flex;align-items:center;gap:6px}
+.map-address-search input{flex:1;min-width:0}
+.map-address-search button{flex:none;padding:8px 12px;font-size:11px}
+.map-search-overlay .caption{margin:6px 0 0;font-size:10px}
+.map-search-results{max-height:28dvh;overflow:auto}
+.map-search-results h3{margin:10px 0 4px;font-size:13px}
+.map-search-results .job-row{padding:10px;font-size:12px;text-transform:none;letter-spacing:0}
+.map-tools-toggle{position:absolute;right:54px;top:12px;z-index:3;font-size:11px}
+.map-screen .map-controls{position:absolute;right:12px;top:66px;width:min(350px,calc(100% - 24px));max-height:calc(100% - 132px);overflow:auto;z-index:3;background:#102028f5;padding:16px;overscroll-behavior:contain}
+.map-screen .map-controls[hidden]{display:none}
+.map-controls h2{margin-top:0}
+.map-controls h3{margin-top:14px}
+.map-controls .actions{margin-top:12px}
+.map-controls .actions button{font-size:11px}
+.map-pick-notice{position:absolute;top:145px;left:50%;transform:translateX(-50%);z-index:3;width:max-content;max-width:95%;padding:8px;font-size:12px}
+.map-pick-notice button{font-size:11px;min-height:32px}
+@media(max-width:819px){
+ #root:has(.map-screen) .map-header .topbar-inner{gap:4px 8px;padding:5px 10px}
+ #root:has(.map-screen) .map-header nav{flex:1 1 100%;justify-content:space-between}
+ #root:has(.map-screen) .map-header .connection{flex:1 1 auto;justify-content:flex-end}
+ .map-search-overlay{left:8px;top:8px;width:calc(100% - 62px);padding:8px}
+ .map-address-search button{padding:6px;font-size:10px;letter-spacing:0}
+ .map-address-search input{padding:8px;font-size:12px}
+ .map-tools-toggle{top:124px;right:8px}
+ .map-screen .map-controls{top:auto;bottom:48px;left:8px;right:8px;width:auto;max-height:calc(100% - 220px);min-height:0}
+ .map-search-results{max-height:24dvh}
+ .map-pick-notice{top:185px}
+}
+
+.map-search-overlay{z-index:4}

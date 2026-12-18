@@ -27,3 +27,26 @@ test('map property candidates require confirmation and persist with job offline'
  await page.getByRole('button',{name:'Confirm property location'}).click()
  await expect(page.getByText('Location revision 2 saved on this device',{exact:true})).toBeVisible()
 })
+
+for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
+ test('Maps fills remaining viewport and searches without a job at '+viewport.width,async({page})=>{
+  await page.setViewportSize(viewport)
+  await page.route('https://tiles.openfreemap.org/**',route=>route.fulfill({json:{version:8,sources:{},layers:[{id:'background',type:'background',paint:{'background-color':'#102028'}}]}}))
+  await page.route('https://services-ap1.arcgis.com/**',route=>route.fulfill({json:{spatialReference:{wkid:4326},features:[{attributes:{pfi:'one',property_pfi:'p1',ezi_address:'12 EXAMPLE ROAD BENDIGO',feature_quality_id:'A'},geometry:{x:144.28,y:-36.76}}]}}))
+  await page.goto('/')
+  await page.getByRole('navigation').getByRole('button',{name:'Maps',exact:true}).click()
+  const canvas=page.locator('.map-canvas')
+  await expect(canvas).toBeVisible()
+  await expect.poll(async()=>{const bar=await page.locator('header').boundingBox(),map=await canvas.boundingBox();return !!bar&&!!map&&Math.abs(map.x)<1&&Math.abs(map.y-bar.y-bar.height)<2&&Math.abs(map.width-viewport.width)<1&&Math.abs(map.y+map.height-viewport.height)<2}).toBe(true)
+  await expect(page.getByRole('button',{name:'Property tools',exact:true})).toBeVisible()
+  await page.getByLabel('Search property address').fill('12 Example Road Bendigo')
+  await page.getByRole('button',{name:'Search Vicmap'}).click()
+  await page.getByRole('button',{name:'12 EXAMPLE ROAD BENDIGO',exact:true}).click()
+  await expect(page.getByText('Address candidates',{exact:true})).not.toBeVisible()
+  await expect(page.getByRole('button',{name:'Confirm property location'})).toHaveCount(0)
+  await page.getByRole('button',{name:'Property tools',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Create job',exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'Hide property tools'}).click()
+  await expect(page.getByRole('button',{name:'Create job',exact:true})).not.toBeVisible()
+ })
+}
