@@ -4,7 +4,8 @@ import type {RoofTakeoff,TakeoffRevision,TakeoffSettings} from '../../../package
 import type {RoofMeasurementRevision} from '../../../packages/jobs/roof-geometry.ts'
 import {DraftEstimate} from './draft-estimate'
 import type {MaterialProfile} from '../../../packages/jobs/estimate.ts'
-import {listMaterialProfiles,listTakeoffs,saveTakeoff} from './job-store'
+import {materialSummary} from '../../../packages/jobs/material-summary.ts'
+import {listMaterialProfiles,listTakeoffs,saveTakeoff,listRoofMeasurements} from './job-store'
 const metres=(mm:number)=>(mm/1000).toFixed(2)+' m'
 function Layout({result}:{result:RoofTakeoff}){
  const points=result.planes.flatMap(p=>p.sheets.flatMap(s=>s.polygon))
@@ -38,6 +39,22 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty}:{jobId:string
   }catch(cause){validation=cause instanceof Error?cause.message:'Takeoff unavailable.'}
  }
  const same=!!saved&&!!settings&&saved.settings.coverWidthMm===settings.coverWidthMm&&saved.settings.blankAllowanceMm===settings.blankAllowanceMm&&saved.settings.cappingAllowanceBasisPoints===settings.cappingAllowanceBasisPoints
+ async function downloadSummary(){
+  if(!measurement||!same||!saved||geometryDirty||running.current)return
+  running.current=true;setBusy(true);setError('');setMessage('')
+  try{
+   const [roofs,takeoffs]=await Promise.all([listRoofMeasurements(jobId),listTakeoffs(jobId)])
+   if(roofs[0]?.id!==measurement.id||takeoffs[0]?.id!==saved.id)throw Error('Saved revisions changed. Reopen the job before exporting.')
+   const text=materialSummary(roofs[0],takeoffs[0])
+   const link=document.createElement('a')
+   link.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}))
+   link.download='sheet-set-draft-'+saved.id+'.txt'
+   link.click()
+   setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+   setMessage('Draft material summary prepared.')
+  }catch(cause){setError(cause instanceof Error?cause.message:'Could not prepare material summary.')}
+  finally{running.current=false;setBusy(false)}
+ }
  async function save(){
   if(!measurement||geometryDirty||!settings||!result||!history||running.current)return
   running.current=true;setBusy(true);setError('');setMessage('')
@@ -62,7 +79,10 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty}:{jobId:string
  <h3>Derived edge lengths</h3><dl>{Object.entries(result.edgeTotalsMm).map(([kind,length])=><div key={kind}><dt>{kind}</dt><dd>{metres(length)}</dd></div>)}</dl>
  <p className="muted">Unknown and transition edges require operator classification. Eave length is geometric only; gutters, flashings, valley materials, fasteners, minimum pitch, laps and profile constraints are not inferred.</p>
  <details><summary>Stock blank schedule</summary>{result.planes.map(p=><section key={p.planeIndex}><h4>Plane {p.planeIndex+1}</h4><ol>{p.sheets.map(s=><li key={s.number}>{s.lengthMm} mm</li>)}</ol></section>)}</details></>}
- <button className="primary" type="button" disabled={!result||geometryDirty||same} onClick={()=>void save()}>Save takeoff draft</button></fieldset>
+ <button className="primary" type="button" disabled={!result||geometryDirty||same} onClick={()=>void save()}>Save takeoff draft</button>
+ {saved&&<><button type="button" disabled={!result||geometryDirty||!same} onClick={()=>void downloadSummary()}>Download draft material summary</button>
+ <p>Plain text includes job and revision IDs, geometry and stock lengths. Keep the file private.</p></>}
+ </fieldset>
  <DraftEstimate jobId={jobId} takeoff={history?.[0]?.measurementId===measurement.id?history[0]:undefined} profiles={profiles} blocked={geometryDirty||!same||busy}/>
  {saved&&<p>Saved takeoff revision {saved.revision} · measurement revision {saved.measurementRevision}</p>}
  </>}

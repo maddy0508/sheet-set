@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises'
 import {test,expect} from '@playwright/test'
 test('saved measured roof drives automatic takeoff and no repeated dimension entry',async({page})=>{
  await page.goto('/')
@@ -25,4 +26,16 @@ test('saved measured roof drives automatic takeoff and no repeated dimension ent
  await page.getByText('Automatic roof takeoff',{exact:true}).click()
  await expect(page.getByLabel('Profile cover width (mm)',{exact:true})).toHaveValue('762')
  await expect(page.getByText('14 sheets',{exact:true})).toBeVisible()
+
+ const download=page.waitForEvent('download')
+ const summary=page.getByRole('button',{name:'Download draft material summary'})
+ await summary.click()
+ const text=await readFile(await (await download).path(),'utf8')
+ expect(text).toContain('Measurement 1 ·')
+ expect(text).toContain('Algorithm convex-strip-v1')
+ expect(text).toContain('Plane 1 · 14 sheets · 99708 mm stock')
+ expect(text).toContain('Pitch 45°')
+ expect(text).not.toContain('8 Stock Road')
+ await page.getByLabel('Profile cover width (mm)',{exact:true}).fill('800')
+ await expect(summary).toBeDisabled()
 })
