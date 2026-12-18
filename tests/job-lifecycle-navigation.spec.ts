@@ -25,6 +25,7 @@ test('job edits, status history, archive and restore survive reload', async ({ p
   await expect(page.getByLabel('Edit notes')).toHaveValue('Inspect ridge capping')
   await page.getByLabel('Job status').selectOption('archived')
   await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('heading',{name:'Edit job',exact:true})).toHaveCount(1)
   await expect(page.getByText(/Status: active → archived/)).toBeVisible()
 
   await page.getByRole('button', { name: '← Jobs', exact: true }).click()
