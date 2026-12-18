@@ -1,3 +1,4 @@
+import {reportFailure} from './diagnostics'
 import {useState,useRef} from 'react'
 import {readOutbox,exportWorkspaceBackup,restoreWorkspaceBackup} from './job-store'
 import {maxBackupBytes,verifyBackup} from '../../../packages/jobs/backup.ts'
@@ -24,7 +25,7 @@ export function BackupSettings({disabled}:{disabled:boolean}){
     await restoreWorkspaceBackup(await file.text(),password)
     window.location.reload()
    }
-  }catch(error){setMessage(error instanceof Error?error.message:'Backup operation failed.')}
+  }catch(error){reportFailure('backup');setMessage(error instanceof Error?error.message:'Backup operation failed.')}
   finally{active.current=false;setBusy(false);setPassword('')}
  }
  return <section className="panel detail"><h2>Backup and recovery</h2><p>Encrypted device snapshot includes saved jobs, files, business settings, commercial history and sync state. Restore only into an empty workspace bound to the same operator, or an empty local workspace for local backups. Keep the passphrase separately; it cannot be recovered.</p>

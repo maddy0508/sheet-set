@@ -1,3 +1,4 @@
+import {reportFailure} from './diagnostics'
 import {useState,useRef} from 'react'
 import type {QuoteSnapshot} from '../../../packages/jobs/commercial.ts'
 import {renderDraftDocument,verifyInvoiceBackground} from '../../../packages/jobs/commercial-document.ts'
@@ -18,7 +19,7 @@ export function DraftDocumentPreview({quote,kind}:{quote:QuoteSnapshot;kind:'quo
     background='data:image/webp;base64,'+btoa(binary)
    }
    setHtml(renderDraftDocument(quote,kind,background))
-  }catch(e){setError(e instanceof Error?e.message:'Document preview unavailable.')}finally{setBusy(false);running.current=false}
+  }catch(e){reportFailure('document');setError(e instanceof Error?e.message:'Document preview unavailable.')}finally{setBusy(false);running.current=false}
  }
  function check(){
   const doc=frame.current?.contentDocument

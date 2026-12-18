@@ -44,3 +44,20 @@ test('business settings are editable, persist locally and protect unsaved edits'
   await page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.getByLabel('Business name', { exact: true })).toHaveValue('Example Roofing')
 })
+
+test('diagnostics retain only failure categories and can be cleared offline',async({page,context})=>{
+ await page.goto('/')
+ await page.getByRole('button',{name:'Settings',exact:true}).click()
+ await expect(page.getByText('No failures recorded in this tab.')).toBeVisible()
+ await context.setOffline(true)
+ await page.evaluate(()=>{
+  for(let i=0;i<35;i++)window.dispatchEvent(new ErrorEvent('error',{message:'PRIVATE-JOB-'+i,filename:'secret-file-name'}))
+ })
+ const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Device diagnostics'})})
+ await expect(panel.getByRole('listitem')).toHaveCount(30)
+ await expect(panel.getByRole('listitem').first()).toContainText('Offline')
+ await expect(panel).not.toContainText('PRIVATE-JOB')
+ await expect(panel).not.toContainText('secret-file-name')
+ await page.getByRole('button',{name:'Clear diagnostics'}).click()
+ await expect(page.getByText('No failures recorded in this tab.')).toBeVisible()
+})

@@ -1,3 +1,4 @@
+import {reportFailure} from './diagnostics'
 import {useEffect,useRef,useState} from 'react'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
@@ -25,9 +26,9 @@ function MapViewport({online,location,picking,onPick}:{online:boolean;location:L
    instance.getCanvas().style.cursor=mode.current?'crosshair':''
    instance.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right')
    instance.on('load',()=>{if(active)setStatus('General map · not aerial imagery')})
-   instance.on('error',()=>{if(active)setStatus('Map service unavailable or incomplete. Numeric locator remains available.')})
+   instance.on('error',()=>{if(active){reportFailure('map');setStatus('Map service unavailable or incomplete. Numeric locator remains available.')}})
    instance.on('click',event=>{if(mode.current)callback.current(event.lngLat.lng,event.lngLat.lat)})
-  }catch{setStatus('Map renderer unavailable. Numeric locator remains available.')}
+  }catch{reportFailure('map');setStatus('Map renderer unavailable. Numeric locator remains available.')}
   const observer=new ResizeObserver(()=>instance?.resize());observer.observe(container.current)
   return()=>{active=false;observer.disconnect();marker.current?.remove();marker.current=null;instance?.remove();map.current=null}
  },[online,attempt])
@@ -78,7 +79,7 @@ export function MapsWorkspace({rows,initialJobId,online,onDirty,onOpenJob,onNewJ
   if(changed&&!window.confirm('Discard unconfirmed property location and search again?'))return
   const gen=generation.current
   setBusy(true);setError('');setMessage('');setResults(null);setTruncated(false);setCandidate(null)
-  try{const found=await searchAddress(query);if(generation.current===gen){setResults(found.candidates);setTruncated(found.truncated)}}catch(cause){if(generation.current===gen)setError(cause instanceof Error?cause.message:'Address search unavailable.')}finally{if(generation.current===gen)setBusy(false)}
+  try{const found=await searchAddress(query);if(generation.current===gen){setResults(found.candidates);setTruncated(found.truncated)}}catch(cause){if(generation.current===gen){reportFailure('address');setError(cause instanceof Error?cause.message:'Address search unavailable.')}}finally{if(generation.current===gen)setBusy(false)}
  }
  async function confirm(){
   if(!job||!candidate||history===null||busy)return

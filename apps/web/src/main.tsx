@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import {reportFailure} from './diagnostics'
 import { StrictMode, Suspense, lazy, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -478,4 +479,6 @@ function JobEditor({ record, rows, onSaved }: { record: JobRecord; rows: JobReco
   </section>
 }
 
+window.addEventListener('error',()=>reportFailure('application'))
+window.addEventListener('unhandledrejection',()=>reportFailure('application'))
 createRoot(document.getElementById('root')!).render(<StrictMode><AppAccess render={connected=><App connected={connected}/>} /></StrictMode>)

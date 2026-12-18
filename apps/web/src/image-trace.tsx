@@ -1,3 +1,4 @@
+import {reportFailure} from './diagnostics'
 import {useEffect,useState,useRef} from 'react'
 import type {FormEvent,MouseEvent} from 'react'
 import {parseVertices} from '../../../packages/jobs/roof-geometry.ts'
@@ -47,7 +48,7 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi}:{ru
   if(!record||!runRoofAi||!cloudConsent||working.current||disabled)return
   working.current=true;setBusy(true);setAiBusy(true);setError('');setTrace('');setVertex(-1);setDrawing(false);setPast([]);setFuture([]);setRunJson('');setAiReference(undefined);setCloudConsent(false)
   try{const raw=await runRoofAi(record,true);setRunJson(raw);setMessage('AI candidates received. Review before using.')}
-  catch(cause){setError(cause instanceof Error?cause.message:'AI request failed.')}
+  catch(cause){reportFailure('inference');setError(cause instanceof Error?cause.message:'AI request failed.')}
   finally{working.current=false;setBusy(false);setAiBusy(false)}
  }
  async function save(event:FormEvent<HTMLFormElement>){
@@ -66,7 +67,7 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi}:{ru
    const next:ImageEvidence={...c,id:crypto.randomUUID(),jobId,createdAt:new Date().toISOString(),filename:file.name,sha256:Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join(''),blob:file}
    await saveImageEvidence(next)
    setRecords([next,...records]);setSelected(next.id);setTrace('');setDrawing(false);setMessage('Image evidence saved on this device')
-  }catch(cause){setError(cause instanceof Error?cause.message:'Could not save image evidence.')}
+  }catch(cause){reportFailure('image');setError(cause instanceof Error?cause.message:'Could not save image evidence.')}
   finally{working.current=false;setBusy(false)}
  }
  let pixels:PointMm[]=[],local:PointMm[]|null=null,validation=''

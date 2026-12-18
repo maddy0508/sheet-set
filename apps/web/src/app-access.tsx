@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import {reportFailure,clearDiagnostics} from './diagnostics'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { signInOperator, signOutOperator } from '../../../packages/jobs/operator-auth.ts'
@@ -53,6 +54,7 @@ function HostedAccess({render}:{render:(controls:ConnectedControls)=>ReactNode})
     if(!current)return
     function expire(){
       if(Date.now()<current!.expiresAt)return
+      clearDiagnostics()
       operation.current++
       setSession(null);setCandidate(null);setMessage('Session expired. Sign in again. Saved device records are retained.')
     }
@@ -97,6 +99,7 @@ function HostedAccess({render}:{render:(controls:ConnectedControls)=>ReactNode})
     if(!current||running.current)return
     if(session&&!window.confirm('Sign out? Save any open edits first. Saved device records will be kept.'))return
     const token=current.accessToken
+    clearDiagnostics()
     operation.current++
     setSession(null);setCandidate(null);setBusy(true);running.current=true;setMessage('')
     try{await signOutOperator(config,token);setMessage('Signed out.')}
@@ -111,11 +114,12 @@ function HostedAccess({render}:{render:(controls:ConnectedControls)=>ReactNode})
       const result=await syncLocalJobs(config,token)
       if(operation.current!==generation)return
       setSyncVersion(v=>v+1)
-      if(result.outcome==='auth'){setSession(null);setMessage('Session rejected. Sign in again.')}
-      else if(result.outcome==='retry')setMessage('Sync interrupted. Pending changes retained; retry when connected.')
+      if(result.outcome==='auth'){reportFailure('access');setSession(null);setMessage('Session rejected. Sign in again.')}
+      else if(result.outcome==='retry'){reportFailure('sync');setMessage('Sync interrupted. Pending changes retained; retry when connected.')}
       else setMessage('Job sync complete. '+result.received+' server jobs checked; '+result.held+' held for review. Settings/catalogue: '+result.sharedSynced+' checked, '+result.sharedHeld+' held for review. Image evidence: '+(result.evidenceAvailable?result.evidenceSynced+' checked, '+result.evidenceHeld+' held':'unavailable')+'. Roof/location histories: '+result.captureSynced+' checked, '+result.captureHeld+' held. Takeoff/estimate histories: '+result.derivedSynced+' checked, '+result.derivedHeld+' held. Quotes/invoices/payments: '+result.commercialSynced+' checked, '+result.commercialHeld+' held. Original invoice template: '+result.invoiceTemplateStatus+'. Reopen a job to refresh synced records. Conflicting records retained.')
     }catch(error){
       if(operation.current!==generation)return
+      reportFailure(error instanceof OperatorAccessDenied?'access':'sync')
       if(error instanceof OperatorAccessDenied){
         setSession(null)
         setMessage('Session rejected. Sign in again.')
