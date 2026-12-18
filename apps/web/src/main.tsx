@@ -379,6 +379,7 @@ function JobForm({ initialInput, rows, onDraft, onSaved, onCancel }: {
 function JobEditor({ record, rows, onSaved }: { record: JobRecord; rows: JobRecord[]; onSaved: (record: JobRecord) => void }) {
   const [input, setInput] = useState<JobInput>({ customerName: record.customer.name, address: record.property.address, notes: record.job.notes })
   const [status, setStatus] = useState(record.job.status)
+  const [fields,setFields]=useState<JobErrors>({})
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [reviewed, setReviewed] = useState(false)
@@ -391,7 +392,13 @@ function JobEditor({ record, rows, onSaved }: { record: JobRecord; rows: JobReco
     event.preventDefault()
     if (saving.current || (needsReview && !reviewed)) return
     const result = prepareJobUpdate(record, input, status, crypto.randomUUID(), new Date().toISOString())
-    if (!result.ok) { setError(Object.values(result.errors).join(' ')); return }
+    if (!result.ok) {
+      setFields(result.errors)
+      setError('')
+      document.getElementById(result.errors.customerName?'edit-customer':'edit-address')?.focus()
+      return
+    }
+    setFields({})
     saving.current = true
     setBusy(true)
     setError('')
@@ -407,10 +414,16 @@ function JobEditor({ record, rows, onSaved }: { record: JobRecord; rows: JobReco
   }
   return <section className="panel detail">
     <h2>Edit job</h2>
-    <form onSubmit={submit}>
+    <form noValidate onSubmit={submit}>
       <fieldset disabled={busy}>
-        <div className="field"><label htmlFor="edit-customer">Edit customer name</label><input id="edit-customer" required value={input.customerName} onChange={e => change({...input, customerName:e.target.value})} /></div>
-        <div className="field"><label htmlFor="edit-address">Edit property address</label><input id="edit-address" required value={input.address} onChange={e => change({...input, address:e.target.value})} /></div>
+        <div className="field"><label htmlFor="edit-customer">Edit customer name</label><input id="edit-customer" required value={input.customerName}
+          aria-invalid={Boolean(fields.customerName)} aria-describedby={fields.customerName?'edit-customer-error':undefined}
+          onChange={e => {setFields({...fields,customerName:undefined});change({...input, customerName:e.target.value})}} />
+          {fields.customerName&&<p className="error" id="edit-customer-error" role="alert">{fields.customerName}</p>}</div>
+        <div className="field"><label htmlFor="edit-address">Edit property address</label><input id="edit-address" required value={input.address}
+          aria-invalid={Boolean(fields.address)} aria-describedby={fields.address?'edit-address-error':undefined}
+          onChange={e => {setFields({...fields,address:undefined});change({...input, address:e.target.value})}} />
+          {fields.address&&<p className="error" id="edit-address-error" role="alert">{fields.address}</p>}</div>
         <div className="field"><label htmlFor="edit-notes">Edit notes</label><textarea id="edit-notes" value={input.notes} onChange={e => change({...input, notes:e.target.value})} /></div>
         <div className="field"><label htmlFor="edit-status">Job status</label><select id="edit-status" value={status} onChange={e => setStatus(e.target.value as JobStatus)}>{statuses.map(value => <option key={value} value={value}>{statusLabel(value)}</option>)}</select></div>
         {needsReview && <div><p>Other jobs at this address:</p><ul>{candidates.map(row => <li key={row.job.id}>{row.customer.name} — {row.property.address}</li>)}</ul><label><input type="checkbox" checked={reviewed} onChange={e => setReviewed(e.target.checked)} /> Keep these jobs separate</label></div>}
