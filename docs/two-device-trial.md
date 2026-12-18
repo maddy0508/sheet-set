@@ -1,10 +1,10 @@
 # Signed-in two-device trial and migration gate
 
-Baseline: draft PR #1, `179cfa01715df8ef928520ee7e401c5b6dd729b8` (CI #78). This is a synthetic-only trial; no active-backend writes, paid services, AI inference or native-device claims.
+Historical baseline: draft PR #1, `179cfa01715df8ef928520ee7e401c5b6dd729b8` (CI #78). This is a synthetic-only trial; no active-backend writes, paid services, AI inference or native-device claims.
 
 ## Read-only active history comparison (18 December 2026)
 
-Active Supabase project: `sheet-set` (`sxilbcwzcfjodulqcury`), PostgreSQL 17.12. The only other listed project was unrelated and inactive. There is no approved isolated hosted staging project. The connected branch preview is not isolated staging; do not sign into it for this rehearsal.
+Active Supabase project: `sheet-set` (`sxilbcwzcfjodulqcury`), PostgreSQL 17.12. The only other listed project was unrelated and inactive. At the time of that comparison, isolated staging had not been created. The connected branch preview is not isolated staging; do not sign into it for this rehearsal.
 
 Compared the committed SQL against the recorded migration statements (trimmed text comparison); timestamp differences are real migration-history drift, not additional pending schema changes.
 
@@ -44,7 +44,15 @@ First eleven statements match their corresponding files. The event-trigger privi
 - The connected app intentionally does not persist the access token. Offline work and reopening a job **within a still-valid signed-in session** are supported. A cold reload or expired session offline must remain locked; reconnect and sign in to recover saved local records. No authentication bypass.
 - No approved hosted staging URL or credentials used, no physical Android/second-device or native iOS/Android QA performed. Do not classify browser emulation as physical-device evidence.
 
-## Operator trial (only once isolated staging exists and is verified)
+## Staging preflight (MMM-248)
+
+PR #1 subsequently recorded a hosted trial of a209f20 on the separate Free project sheet-set-staging (hrxvvuzssgyfvawtskjm). The historical statements above describe the earlier local rehearsal. Do not use the active branch preview for trial data.
+
+Run `npm run check:staging` from the repository root (on Node 24 behind an environment proxy use `node --use-env-proxy scripts/check-staging.mjs`). This reads the staging HTML, its main JS bundle and the isolated project's public Auth settings. It rejects redirects, ambiguous project bindings and signup that is enabled or unconfirmed. It never signs in, creates accounts or changes settings. A pass covers only those checks. Compare the reported asset with the intended build before recording device results.
+
+On 18 December 2026, the staging entry /assets/index-CcsCxltE.js referenced the expected project but Auth returned disable_signup=false. Review and disable public self-registration on **staging only** with the project owner, then repeat the check. Operator RPC authorization remains a separate control. Do not change the active project.
+
+## Operator trial (after staging checks)
 
 Open the same **isolated staging** link in Android Chrome and an independent second device/browser; use the one authorised synthetic operator. Never use real job/customer information.
 
