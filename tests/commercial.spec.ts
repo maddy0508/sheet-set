@@ -1,5 +1,11 @@
 import {test,expect} from '@playwright/test'
-test('quote acceptance, invoice tracking and partial payments survive offline reload',async({page,context})=>{
+import type {Page} from '@playwright/test'
+import {readFile} from 'node:fs/promises'
+import {createHash} from 'node:crypto'
+test('quote acceptance, invoice tracking and partial payments survive offline reload',async({page,context,browser},testInfo)=>{
+ test.setTimeout(90000)
+ await page.route('https://tiles.openfreemap.org/**',route=>route.fulfill({json:{version:8,sources:{},layers:[{id:'background',type:'background',paint:{'background-color':'#102028'}}]}}))
+ await page.route('https://openlandfabric.org/**',route=>route.fulfill({json:{spatialReference:{wkid:4326},candidates:[{address:'5 ESTIMATE ROAD',attributes:{ParcelID:'fixture',Country:'AUS',NumberMatch:'exact',Addr_type:'PointAddress',Status:'M'},location:{x:144.28,y:-36.76},score:100}]}}))
  await page.goto('/')
  await expect(page.getByText('Offline startup ready',{exact:true})).toBeVisible()
  await page.getByRole('button',{name:'Settings',exact:true}).click()
@@ -20,6 +26,22 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
  await page.getByLabel('Customer name',{exact:true}).fill('Estimate fixture')
  await page.getByLabel('Property address',{exact:true}).fill('5 Estimate Road')
  await page.getByRole('button',{name:'Save job',exact:true}).click()
+ await page.getByRole('button',{name:'Locate property on map'}).click()
+ await page.getByRole('button',{name:'Search'}).click()
+ await page.getByRole('button',{name:/5 ESTIMATE ROAD/}).click()
+ await page.getByRole('button',{name:'Confirm property location'}).click()
+ await expect(page.getByText('Location revision 1 saved on this device',{exact:true})).toBeVisible()
+ await page.getByRole('button',{name:'Open job measurements'}).click()
+ const encoded=await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=100;canvas.height=100;canvas.getContext('2d')!.fillRect(0,0,100,100);return canvas.toDataURL('image/png').split(',')[1]!})
+ const original=Buffer.from(encoded,'base64')
+ await page.getByText('Calibrated image tracing',{exact:true}).click()
+ await page.getByLabel('Roof image file',{exact:true}).setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:original})
+ await page.getByLabel('Image source',{exact:true}).fill('Synthetic fixture')
+ await page.getByLabel('Image licence or permission',{exact:true}).fill('Test fixture generated locally')
+ await page.getByLabel('Ground scale (mm/pixel)',{exact:true}).fill('100')
+ await page.getByLabel('I confirm this is a calibrated orthorectified image and commercial display, storage and manual measurement are permitted.',{exact:true}).check()
+ await page.getByRole('button',{name:'Save image evidence',exact:true}).click()
+ await expect(page.getByText('Image evidence saved on this device',{exact:true})).toBeVisible()
  await page.getByLabel('Plane vertices (mm)',{exact:true}).fill('0,0\n10000,0\n10000,5000\n0,5000')
  await page.getByLabel('Pitch (degrees)',{exact:true}).fill('45')
  await page.getByText('Optional 3D plane inputs',{exact:true}).click()
@@ -82,4 +104,54 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
  await expect(page.getByText('Recorded invoice FIXTURE-001',{exact:true})).toBeVisible()
  await expect(page.getByText('$1,046.35',{exact:true})).toBeVisible()
  await expect(page.getByText('part-paid',{exact:true})).toBeVisible()
+
+ // Export the exact saved state offline; compare decoded original bytes and integer totals in an isolated target.
+ const snapshot=async(p:Page)=>p.evaluate(async()=>{
+  const db=await new Promise<IDBDatabase>((resolve,reject)=>{const r=indexedDB.open('sheet-set');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})
+  const stores=['customers','properties','jobs','propertyLocations','roofMeasurements','imageEvidence','takeoffs','estimates','commercial','settings','materialProfiles','outbox']
+  const rows=await Promise.all(stores.map(name=>new Promise<any[]>((resolve,reject)=>{const r=db.transaction(name).objectStore(name).getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})))
+  db.close()
+  for(const image of rows[5]!) {image.originalHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await image.blob.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');delete image.blob}
+  return JSON.parse(JSON.stringify(Object.fromEntries(stores.map((k,i)=>[k,rows[i]]))))
+ })
+ const source=await snapshot(page)
+ expect(source.propertyLocations![0]!.source).toBe('gnaf-address')
+ expect(source.imageEvidence![0]!.originalHash).toBe(createHash('sha256').update(original).digest('hex'))
+ expect(source.commercial![0]!.invoice.quote.estimate.totalCents).toBe(124635)
+ expect(source.commercial![0]!.payments[0].amountCents).toBe(20000)
+ await page.getByRole('button',{name:'← Jobs',exact:true}).click()
+ await page.getByRole('button',{name:'Settings',exact:true}).click()
+ const pass='synthetic-backup-password'
+ await page.getByLabel('Backup passphrase (12+ characters)',{exact:true}).fill(pass)
+ const downloadPromise=page.waitForEvent('download')
+ await page.getByRole('button',{name:'Export encrypted backup'}).click()
+ const file=await downloadPromise
+ const path=testInfo.outputPath('synthetic.ssbackup');await file.saveAs(path)
+ const contents=await readFile(path);expect(contents.toString()).not.toContain('Estimate fixture')
+ const restore=async(p:Page,bytes:Buffer,password=pass)=>{
+  await p.getByLabel('Restore backup file').setInputFiles({name:'synthetic.ssbackup',mimeType:'application/json',buffer:bytes})
+  await p.getByLabel('Backup passphrase (12+ characters)',{exact:true}).fill(password)
+  p.once('dialog',d=>d.accept())
+  await p.getByRole('button',{name:'Restore encrypted backup'}).click()
+ }
+ await restore(page,contents)
+ await expect(page.getByText('Restore requires an empty workspace. Existing records were not altered.',{exact:true})).toBeVisible()
+ expect(await snapshot(page)).toEqual(source)
+ const target=await browser.newContext({baseURL:'http://127.0.0.1:4173'})
+ try{
+  const p=await target.newPage();await p.goto('/')
+  await p.getByRole('button',{name:'Settings',exact:true}).click()
+  await restore(p,contents.subarray(0,contents.length-10))
+  await expect(p.getByText('Backup file is malformed or incomplete.',{exact:true})).toBeVisible()
+  expect((await snapshot(p)).jobs).toEqual([])
+  await restore(p,contents,'incorrect-password')
+  await expect(p.getByText(/Backup authentication failed/)).toBeVisible()
+  expect((await snapshot(p)).jobs).toEqual([])
+  await restore(p,contents)
+  await expect(p.getByRole('heading',{name:'Dashboard',exact:true})).toBeVisible()
+  expect(await snapshot(p)).toEqual(source)
+  await p.getByRole('button',{name:/5 Estimate Road/}).click()
+  await p.getByText('Quotes, invoices & payments',{exact:true}).click()
+  await expect(p.getByText('$1,046.35',{exact:true})).toBeVisible()
+ }finally{await target.close()}
 })

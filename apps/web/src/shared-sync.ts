@@ -9,7 +9,7 @@ export async function syncShared(transport:JobTransport){
   const current=l.get(key)??null,server=r.get(key)??null,base=b.get(key)??null,action=planRecordSync(current,server,base)
   if(action==='hold'){await retainSyncConflict(transport.workspace,'shared',key,current,server);held++;continue}
   if(action==='push'&&current){
-   if(await transport.putShared(current,server)==='conflict'){held++;continue}
+   if(await transport.putShared(current,server)==='conflict'){const latest=(await transport.pullShared()).find(record=>recordKey(record)===key)??null;await retainSyncConflict(transport.workspace,'shared',key,current,latest);held++;continue}
    if(await applySharedLocal(transport.workspace,current,current,false))synced++;else held++
   }else if(server){
    if(await applySharedLocal(transport.workspace,current,server,action==='pull'))synced++;else held++

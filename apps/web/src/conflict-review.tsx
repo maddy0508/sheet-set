@@ -11,7 +11,7 @@ export function ConflictReview({workspace,version,busy,onResolved}:{workspace:Wo
  if(!held.length&&!history.length&&!message)return null
  return <section className="panel"><h2 className="panel-title">Sync conflicts</h2>{message&&<p role="status">{message}</p>}
  {held.map(change=>{
-  const row=change.record,local=history.filter(h=>h.kind==='job'&&h.key===row.job.id&&h.id.startsWith('job:'+row.job.id+':'+change.cursor+':')).at(-1)?.local as JobRecord|null|undefined
+  const row=change.record,local=history.filter(h=>h.kind==='job'&&h.key===row.job.id&&h.id.startsWith('job:'+row.job.id+':'+change.cursor+':')).sort((a,b)=>a.at.localeCompare(b.at)).at(-1)?.local as JobRecord|null|undefined
   return <details key={row.job.id}><summary>{row.property.address} · server revision {row.job.revision}</summary>
    <h3>Local version</h3><p>{local?.customer.name} · {local?.property.address} · {local?.job.status}</p><p>{local?.job.notes||'No saved notes'}</p>
    <h3>Server version</h3><p>{row.customer.name} · {row.property.address} · {row.job.status}</p><p>{row.job.notes||'No saved notes'}</p>

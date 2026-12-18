@@ -19,10 +19,10 @@ export async function syncCommercial(transport:JobTransport,verified:ReadonlyMap
    if(!source||!derivedEqual(history,parseDerivedHistory(source,local.roofs)))throw Error('Estimate history must be synchronised first.')
    current=localRows.has(jobId)?parseCommercialHistory(localRows.get(jobId),history.estimates):null
    other=server.has(jobId)?parseCommercialHistory(server.get(jobId),history.estimates):null
-  }catch{commercialHeld++;continue}
+  }catch{if(localRows.has(jobId)&&server.has(jobId))await retainSyncConflict(transport.workspace,'commercial',jobId,localRows.get(jobId),server.get(jobId));commercialHeld++;continue}
   const action=planCommercialSync(current,other)
   if(action==='hold'){await retainSyncConflict(transport.workspace,'commercial',jobId,current,other);commercialHeld++;continue}
-  if(action==='push'&&current){if(await transport.putCommercial(current,other)==='applied')commercialSynced++;else commercialHeld++}
+  if(action==='push'&&current){if(await transport.putCommercial(current,other)==='applied')commercialSynced++;else{const latest=(await transport.pullCommercial()).find(row=>row.id===jobId)??null;await retainSyncConflict(transport.workspace,'commercial',jobId,current,latest);commercialHeld++}}
   else if(action==='pull'&&other){if(await appendCommercialLocal(transport.workspace,current,other))commercialSynced++;else commercialHeld++}
   else commercialSynced++
  }

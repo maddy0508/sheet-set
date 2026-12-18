@@ -1,3 +1,5 @@
+import {backupStores,emptyBackup,backupWorkspace,sealBackup,openBackup} from '../../../packages/jobs/backup.ts'
+import type {BackupData} from '../../../packages/jobs/backup.ts'
 import {describeEvidence,evidenceEqual} from '../../../packages/jobs/image-evidence-sync.ts'
 import type {EvidenceManifest} from '../../../packages/jobs/image-evidence-sync.ts'
 import {commercialEqual,parseCommercialHistory,planCommercialSync} from '../../../packages/jobs/commercial-history.ts'
@@ -41,7 +43,7 @@ function openDatabase(): Promise<IDBDatabase> {
     let blocked = false
 
     request.onupgradeneeded = () => {
-      for (const store of [...jobStores, 'outbox', 'drafts', 'settings', 'syncMeta', 'roofMeasurements', 'propertyLocations', 'imageEvidence', 'takeoffs', 'materialProfiles', 'estimates', 'commercial', 'syncConflicts']) {
+      for (const store of backupStores) {
         if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store, { keyPath: 'id' })
       }
     }
@@ -723,6 +725,54 @@ export async function acceptHeldServerJob(workspace:Workspace,jobId:string,curso
     // Keep the held row until the next pull re-evaluates it, even if its cursor is behind the high-water mark.
    }catch{tx.abort()}}
    await done
+  }finally{db.close()}
+ })
+}
+
+async function withBackupLock<T>(work:()=>Promise<T>){
+ if(!navigator.locks)throw Error('Safe cross-tab recovery unavailable.')
+ return navigator.locks.request('sheet-set-job-sync',work)
+}
+function auditBackup(store:IDBObjectStore,prior:unknown,kind:'export'|'restore'){
+ const result=prior as {events?:unknown[]}|undefined
+ store.put({id:'backup-audit',events:[...(result?.events??[]).slice(-99),{kind,at:new Date().toISOString()}]})
+}
+export async function exportWorkspaceBackup(password:string):Promise<string>{
+ return withBackupLock(async()=>{
+  const db=await openDatabase()
+  try{
+   const tx=db.transaction([...backupStores],'readonly'),requests=backupStores.map(k=>tx.objectStore(k).getAll()),data=emptyBackup()
+   await committed(tx)
+   for(const [i,k] of backupStores.entries())data[k]=requests[i]!.result
+   const encrypted=await sealBackup(data,password)
+   const audit=db.transaction('syncMeta','readwrite',{durability:'strict'}),done=committed(audit),store=audit.objectStore('syncMeta'),prior=store.get('backup-audit')
+   prior.onsuccess=()=>auditBackup(store,prior.result,'export')
+   await done
+   return encrypted
+  }finally{db.close()}
+ })
+}
+export async function restoreWorkspaceBackup(json:string,password:string){
+ // Complete decryption, manifest, original evidence and domain validation before any write.
+ const data=await openBackup(json,password),source=backupWorkspace(data)
+ return withBackupLock(async()=>{
+  const db=await openDatabase()
+  try{
+   const tx=db.transaction([...backupStores],'readwrite',{durability:'strict'}),done=committed(tx)
+   const requests=backupStores.map(k=>tx.objectStore(k).getAll())
+   let reason=''
+   requests.at(-1)!.onsuccess=()=>{try{
+    const target=emptyBackup();for(const [i,k] of backupStores.entries())target[k]=requests[i]!.result
+    const binding=backupWorkspace(target)
+    if(source? !binding||!sameWorkspace(binding,source):!!binding)throw Error('Backup belongs to a different workspace. Sign in and link a clean device to the same operator before restoring.')
+    if(backupStores.some(k=>target[k].some(r=>!(k==='syncMeta'&&r.id==='workspace'))))throw Error('Restore requires an empty workspace. Existing records were not altered.')
+    for(const k of backupStores)for(const row of data[k]){
+     if(k==='syncMeta'&&row.id==='workspace')continue
+     tx.objectStore(k).add(row)
+    }
+    auditBackup(tx.objectStore('syncMeta'),data.syncMeta.find(r=>r.id==='backup-audit'),'restore')
+   }catch(error){reason=error instanceof Error?error.message:'Invalid restore target.';tx.abort()}}
+   try{await done}catch(error){if(reason)throw Error(reason);throw error}
   }finally{db.close()}
  })
 }

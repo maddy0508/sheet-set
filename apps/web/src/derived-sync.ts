@@ -19,10 +19,10 @@ export async function syncDerived(transport:JobTransport,verified:ReadonlyMap<st
    validateCaptureSources(source,verified)
    current=ts.length||es.length?parseDerivedHistory({jobId,takeoffs:ts,estimates:es},roofs):null
    other=server.has(jobId)?parseDerivedHistory(server.get(jobId),roofs):null
-  }catch{derivedHeld++;continue}
+  }catch{if((ts.length||es.length)&&server.has(jobId))await retainSyncConflict(transport.workspace,'derived',jobId,{jobId,takeoffs:ts,estimates:es},server.get(jobId));derivedHeld++;continue}
   const action=planDerivedSync(current,other)
   if(action==='hold'){await retainSyncConflict(transport.workspace,'derived',jobId,current,other);derivedHeld++;continue}
-  if(action==='push'&&current){if(await transport.putDerived(current,other)==='applied')derivedSynced++;else derivedHeld++}
+  if(action==='push'&&current){if(await transport.putDerived(current,other)==='applied')derivedSynced++;else{const latest=(await transport.pullDerived()).find(row=>row.jobId===jobId)??null;await retainSyncConflict(transport.workspace,'derived',jobId,current,latest);derivedHeld++}}
   else if(action==='pull'&&other){if(await appendDerivedLocal(transport.workspace,current,other))derivedSynced++;else derivedHeld++}
   else derivedSynced++
  }

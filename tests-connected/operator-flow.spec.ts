@@ -36,6 +36,7 @@ test('connected build gates records, binds the verified owner and transfers only
  ledger=applyCommercial(ledger,{type:'invoice'},{id:'90000000-0000-4000-8000-000000000003',at:stamp,context:commercialContext})
  ledger=applyCommercial(ledger,{type:'record-issued',number:'FIXTURE-SYNC-1'},{id:'90000000-0000-4000-8000-000000000004',at:stamp,context:commercialContext})
  const commercial=[reorder(ledger)]
+ let lostCommercialAck=false,commercialWrites=0
  const headers={'access-control-allow-origin':'*','access-control-allow-headers':'apikey,authorization,content-type','access-control-allow-methods':'POST,OPTIONS'}
  await page.route(origin+'/**',async route=>{
   const request=route.request(),url=new URL(request.url())
@@ -53,7 +54,7 @@ test('connected build gates records, binds the verified owner and transfers only
   if(url.pathname==='/rest/v1/rpc/put_derived_history'){const {p_history,p_expected}=request.postDataJSON();expect(reorder(p_expected)).toEqual(derived[0]);derived[0]=reorder(p_history);await route.fulfill({headers,json:{status:'applied'}});return}
   if(url.pathname==='/rest/v1/rpc/read_invoice_template'){await route.fulfill({headers,json:null});return}
   if(url.pathname==='/rest/v1/rpc/read_commercial_histories'){await route.fulfill({headers,json:commercial});return}
-  if(url.pathname==='/rest/v1/rpc/put_commercial_history'){const {p_history,p_expected}=request.postDataJSON();expect(reorder(p_expected)).toEqual(commercial[0]);commercial[0]=reorder(p_history);await route.fulfill({headers,json:{status:'applied'}});return}
+  if(url.pathname==='/rest/v1/rpc/put_commercial_history'){const {p_history,p_expected}=request.postDataJSON();expect(reorder(p_expected)).toEqual(commercial[0]);commercial[0]=reorder(p_history);commercialWrites++;if(!lostCommercialAck){lostCommercialAck=true;await route.fulfill({status:503,headers,json:{}});return}await route.fulfill({headers,json:{status:'applied'}});return}
   if(url.pathname==='/auth/v1/logout'){await route.fulfill({status:204,headers});return}
   await route.fulfill({status:404,headers})
  })
@@ -149,7 +150,10 @@ test('connected build gates records, binds the verified owner and transfers only
  await page.getByRole('button',{name:'Record payment',exact:true}).click()
  await expect(page.getByText('Payment recorded',{exact:true})).toBeVisible()
  await page.getByRole('button',{name:'Sync jobs',exact:true}).click()
+ await expect(page.getByText('Sync unavailable. Saved changes retained.',{exact:true})).toBeVisible()
+ await page.getByRole('button',{name:'Sync jobs',exact:true}).click()
  await expect(page.getByText(/Quotes\/invoices\/payments: 1 checked, 0 held/)).toBeVisible()
+ expect(commercialWrites).toBe(1)
  expect(commercial[0].payments).toHaveLength(1)
  expect(commercial[0].payments[0].amountCents).toBe(10000)
  expect(commercial[0].invoice.quote.estimate.totalCents).toBe(estimate.totalCents)

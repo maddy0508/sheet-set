@@ -1,0 +1,37 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {backupStores,emptyBackup,sealBackup,openBackup,validateBackupData} from './backup.ts'
+const stamp='2026-12-18T00:00:00Z'
+const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
+const password='synthetic-backup-password'
+test('encrypted backup rejects wrong password, missing stores and dangling records',async()=>{
+ const data=emptyBackup()
+ data.customers.push({id:id(1),name:'Fixture'})
+ data.properties.push({id:id(2),address:'Fixture road'})
+ data.jobs.push({id:id(3),customerId:id(1),propertyId:id(2),status:'draft',createdAt:stamp,notes:''})
+ const json=await sealBackup(data,password)
+ assert.ok(!json.includes('Fixture'))
+ const restored=await openBackup(json,password)
+ assert.deepEqual(restored,data)
+ await assert.rejects(openBackup(json,'incorrect-password'))
+ await assert.rejects(openBackup(json.slice(0,-10),password))
+ const missing=structuredClone(data);delete (missing as Partial<typeof missing>).properties
+ await assert.rejects(validateBackupData(missing))
+ const dangling=structuredClone(data);dangling.properties=[]
+ await assert.rejects(validateBackupData(dangling))
+ assert.equal(Object.keys(restored).length,backupStores.length)
+})
+test('original evidence bytes and hash survive encrypted round trip; altered file is rejected',async()=>{
+ const data=emptyBackup()
+ data.customers.push({id:id(1),name:'Fixture'})
+ data.properties.push({id:id(2),address:'Fixture road'})
+ data.jobs.push({id:id(3),customerId:id(1),propertyId:id(2),status:'draft',createdAt:stamp,notes:''})
+ const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9iUAAAAASUVORK5CYII=','base64')
+ const sha256=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex')
+ data.imageEvidence.push({id:id(4),jobId:id(3),createdAt:stamp,filename:'roof.png',widthPx:1,heightPx:1,micrometresPerPixel:100000,sourceName:'Fixture',licence:'Own photograph',displayAndMeasureAllowed:true,aiAllowed:false,sha256,blob:new Blob([bytes],{type:'image/png'})})
+ const restored=await openBackup(await sealBackup(data,password),password)
+ assert.equal(restored.imageEvidence[0]!.sha256,sha256)
+ assert.deepEqual(Buffer.from(await (restored.imageEvidence[0]!.blob as Blob).arrayBuffer()),bytes)
+ const invalid=structuredClone(data);invalid.imageEvidence[0]!.sha256='0'.repeat(64)
+ await assert.rejects(sealBackup(invalid,password))
+})

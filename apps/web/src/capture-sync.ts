@@ -10,10 +10,10 @@ export async function syncCapture(transport:JobTransport,verified:ReadonlyMap<st
   const current=l.get(key)??null,server=r.get(key)??null
   if(blocked.has(key))continue
   if(!jobs.has((current??server)!.jobId)){captureHeld++;continue}
-  try{if(current)validateCaptureSources(current,verified);if(server)validateCaptureSources(server,verified)}catch{captureHeld++;continue}
+  try{if(current)validateCaptureSources(current,verified);if(server)validateCaptureSources(server,verified)}catch{if(current&&server)await retainSyncConflict(transport.workspace,'capture',key,current,server);captureHeld++;continue}
   const action=planCaptureSync(current,server)
   if(action==='hold'){await retainSyncConflict(transport.workspace,'capture',key,current,server);captureHeld++;continue}
-  if(action==='push'&&current){if(await transport.putCapture(current,server)==='applied')captureSynced++;else captureHeld++}
+  if(action==='push'&&current){if(await transport.putCapture(current,server)==='applied')captureSynced++;else{const latest=(await transport.pullCapture()).find(row=>captureKey(row)===key)??null;await retainSyncConflict(transport.workspace,'capture',key,current,latest);captureHeld++}}
   else if(action==='pull'&&server){if(await appendCaptureLocal(transport.workspace,current,server,verified))captureSynced++;else captureHeld++}
   else captureSynced++
  }

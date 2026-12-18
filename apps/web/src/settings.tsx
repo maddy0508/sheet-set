@@ -1,3 +1,4 @@
+import {BackupSettings} from './backup-settings'
 import {InvoiceTemplateSettings} from './invoice-template-settings'
 import { MaterialProfiles } from './material-profiles'
 import { useEffect, useRef, useState } from 'react'
@@ -61,5 +62,5 @@ export function Settings({ onDirty,connected=false }: { onDirty: (dirty: boolean
         <div className="actions"><button type="button" disabled={!dirty} onClick={() => {setDetails(saved.details);setMessage('');setError('')}}>Discard changes</button><button className="primary" type="submit" disabled={!dirty}>{busy ? 'Saving…' : 'Save settings'}</button></div>
       </fieldset>
     </form>
-  </section><MaterialProfiles connected={connected} onDirty={setProfileDirty}/><InvoiceTemplateSettings connected={connected}/></>
+  </section><MaterialProfiles connected={connected} onDirty={setProfileDirty}/><InvoiceTemplateSettings connected={connected}/><BackupSettings disabled={dirty||busy||profileDirty}/></>
 }
