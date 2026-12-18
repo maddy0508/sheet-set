@@ -1,0 +1,37 @@
+import {useState} from 'react'
+import {comparePlanLength} from '../../../packages/jobs/geometry-review.ts'
+import type {RoofPlane} from '../../../packages/jobs/roof-model.ts'
+import type {PlaneMeasurement} from '../../../packages/jobs/roof-geometry.ts'
+
+export function GeometryReview({index,plane,measurement,source}:{
+ index:number;plane:RoofPlane;measurement:PlaneMeasurement;source:string
+}){
+ const [edge,setEdge]=useState(0)
+ const [field,setField]=useState(''),[tolerance,setTolerance]=useState('')
+ const pitch=plane.pitchCentidegrees
+ let message=''
+ if(field&&tolerance){
+  try{
+   if(!/^\d+$/.test(field)||!/^\d+$/.test(tolerance))throw Error('Use whole millimetres.')
+   const check=comparePlanLength(measurement.edgeLengthsMm[edge]!,Number(field),Number(tolerance))
+   message=(check.exceeds?'Discrepancy — check the source before use':'Within entered tolerance')+
+    ' · field minus plan '+check.differenceMm+' mm'
+  }catch(error){message=error instanceof Error?error.message:'Invalid comparison.'}
+ }
+ return <details>
+  <summary>Check plane {index+1} against field measurements</summary>
+  <p>Draft · {source} · Local XY in mm. Source accuracy is unknown. This comparison is temporary and cannot release a measurement.</p>
+  <p>Plan area uses the polygon vertices. Surface area divides unrounded plan area by the cosine of the pitch. Areas round to whole mm² per plane. Plan edges round individually to whole mm.</p>
+  {pitch===null&&<p>Warning — missing pitch on plane {index+1}. Surface area is unavailable.</p>}
+  <label htmlFor="check-edge">Horizontal plan edge</label>
+  <select id="check-edge" value={edge} onChange={e=>{setEdge(Number(e.target.value));setField('')}}>
+   {measurement.edgeLengthsMm.map((length,i)=>{
+    const a=plane.vertices[i]!,b=plane.vertices[(i+1)%plane.vertices.length]!
+    return <option key={i} value={i}>{i+1} · ({a.x}, {a.y}) → ({b.x}, {b.y}) · {length} mm</option>
+   })}
+  </select>
+  <label>Field horizontal length (mm)<input inputMode="numeric" value={field} onChange={e=>setField(e.target.value)}/></label>
+  <label>Comparison tolerance (mm)<input inputMode="numeric" value={tolerance} onChange={e=>setTolerance(e.target.value)}/></label>
+  {message&&<p role="status">{message}</p>}
+ </details>
+}

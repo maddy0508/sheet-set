@@ -1,3 +1,4 @@
+import {GeometryReview} from './geometry-review'
 import {PitchConverter} from './pitch-converter'
 import {useEffect,useState,useRef} from 'react'
 import {parseVertices,parsePitch} from '../../../packages/jobs/roof-geometry.ts'
@@ -75,8 +76,9 @@ export function RoofMeasurement({jobId,onDirty,runRoofAi}:{jobId:string;onDirty:
     <div className="field"><label htmlFor="plane-pitch">Pitch (degrees)</label><input id="plane-pitch" inputMode="decimal" placeholder="Unknown" value={current.pitch} onChange={e=>change({pitch:e.target.value})}/></div>
     <PitchConverter key={selected} pitch={current.pitch} onApply={pitch=>change({pitch})}/>
     <details><summary>Optional 3D plane inputs</summary><p>Enter fall direction clockwise from local +Y (north = 0°, east = 90°), and the elevation of the first vertex relative to one shared roof datum. Supply both for every plane and known pitch to construct the 3D model.</p><div className="field"><label htmlFor="plane-fall">Fall direction (degrees)</label><input id="plane-fall" inputMode="decimal" value={current.fall} onChange={e=>change({fall:e.target.value})}/></div><div className="field"><label htmlFor="plane-anchor">First vertex elevation (mm)</label><input id="plane-anchor" inputMode="numeric" value={current.anchor} onChange={e=>change({anchor:e.target.value})}/></div></details>
-    {validation&&<p role="alert">{validation}</p>}
+    {validation&&<p role="alert">Cannot save draft — {validation}</p>}
     {result&&planes&&<><Drawing planes={planes} totals={result} selected={selected}/><dl className="roof-results"><div><dt>Projected plan area</dt><dd>{fmt(result.planAreaMm2)}</dd></div><div><dt>Sloped surface area</dt><dd>{result.surfaceAreaMm2===null?'Pitch required for all planes':fmt(result.surfaceAreaMm2)}</dd></div><div><dt>Exterior plan perimeter</dt><dd>{(result.exteriorPerimeterMm/1000).toFixed(3)} m</dd></div><div><dt>Shared plan edges</dt><dd>{(result.sharedEdgeLengthMm/1000).toFixed(3)} m</dd></div></dl><details><summary>Selected plane edge lengths</summary><ol>{result.measurements[selected]?.edgeLengthsMm.map((length,i)=><li key={i}>{length} mm</li>)}</ol></details></>}
+    {result&&planes&&<GeometryReview key={JSON.stringify([selected,current,imageEvidenceId])} index={selected} plane={planes[selected]!} measurement={result.measurements[selected]!} source={imageEvidenceId?'Image '+imageEvidenceId:proposalJson?'Imported model':'Manual field entry'}/>}
     {result&&(model3d?<Roof3dPreview model={model3d}/>:<p className="muted">3D preview requires known pitch, fall direction and first-vertex elevation for every plane.</p>)}
     <p role="status">{message||(dirty?'Unsaved measurement changes':'')}</p>{error&&<p role="alert">{error}</p>}
     <div className="actions"><button disabled={!dirty} onClick={()=>{restore(latest);setMessage('');setError('')}}>Discard measurement edits</button><button className="primary" disabled={!dirty||!result} onClick={()=>void save()}>Save measurement draft</button></div>
