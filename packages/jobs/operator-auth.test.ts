@@ -39,3 +39,13 @@ test('sign-out uses local scope and rejects unsuccessful server revocation',asyn
  await signOutOperator(config,'test-access',request)
  await assert.rejects(signOutOperator(config,'test-access',async()=>new Response('',{status:500})))
 })
+test('failed operator verification attempts local logout and preserves the denial if logout fails',async()=>{
+ const calls:{url:string;auth:string|null}[]=[]
+ const request:typeof fetch=async(input,init)=>{
+   calls.push({url:String(input),auth:new Headers(init?.headers).get('Authorization')})
+   if(calls.length===1)return Response.json({access_token:'denied-access',expires_in:3600})
+   return new Response(null,{status:calls.length===2?403:503})
+ }
+ await assert.rejects(signInOperator(config,'denied@example.test','password',request),/operator/i)
+ assert.deepEqual(calls.slice(2),[{url:config.projectUrl+'/auth/v1/logout?scope=local',auth:'Bearer denied-access'}])
+})
