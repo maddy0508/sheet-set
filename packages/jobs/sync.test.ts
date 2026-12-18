@@ -76,3 +76,12 @@ test('unacknowledged predecessor prevents a gap in replay',async()=>{
 })
 
 test('retry delay uses bounded half jitter',async()=>{const {retryDelay}=await import('./sync.ts');assert.equal(retryDelay(1,0),500);assert.equal(retryDelay(1,1),1000);assert.equal(retryDelay(100,1),300000)})
+
+test('retry defers durably and respects deadline on replay',async()=>{
+ const a=create('a'), e=entry(a), h=harness([e],[{kind:'retry'},{kind:'retry'}]);let now=1000
+ const deps={...h.deps,now:()=>now,random:()=>0,defer:async(id:string,attempts:number,nextAttemptAt:number)=>{assert.equal(id,e.id);Object.assign(e,{attempts,nextAttemptAt})}}
+ assert.equal(await replayOutbox(deps),'retry');assert.equal(e.attempts,1);assert.equal(e.nextAttemptAt,1500)
+ await replayOutbox(deps);assert.equal(h.sent.length,1)
+ now=1500;await replayOutbox(deps);assert.equal(e.attempts,2);assert.equal(e.nextAttemptAt,2500)
+})
+test('permanent failure never schedules retry',async()=>{const h=harness([entry(create('a'))],[{kind:'failed',code:'22023'}]);await replayOutbox({...h.deps,defer:async()=>{throw Error('unexpected defer')}});assert.equal(h.writes.length,1)})
