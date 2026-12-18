@@ -3,7 +3,8 @@ export type JobMutation = CreateJobMutation | UpdateJobMutation
 export type Workspace = { origin: string; ownerId: string }
 export type SyncOutcome = {kind:'applied';revision:number} | {kind:'conflict';revision:number|null} | {kind:'failed';code:string} | {kind:'retry'} | {kind:'auth'}
 export type RecordedOutcome = Extract<SyncOutcome,{kind:'applied'|'conflict'|'failed'}>
-export type OutboxEntry = { id:string; mutation:JobMutation; state:'pending'|'applied'|'conflict'|'failed'; outcome?:RecordedOutcome; attempts?:number; nextAttemptAt?:number }
+export type OutboxEntry = { id:string; mutation:JobMutation; state:'pending'|'applied'|'conflict'|'failed'|'superseded'; outcome?:RecordedOutcome; attempts?:number; nextAttemptAt?:number }
+export const isUnacknowledged=(entry:OutboxEntry)=>entry.state!=='applied'&&entry.state!=='superseded'
 export function sameWorkspace(a: Workspace|null, b: Workspace) {
   return a !== null && a.origin === b.origin && a.ownerId === b.ownerId
 }
@@ -29,6 +30,7 @@ export async function replayOutbox(deps:ReplayDependencies):Promise<'complete'|'
   let blocked=false
   for (const entry of entries) {
     const m=entry.mutation
+    if(entry.state==='superseded')continue
     if (m.job.id!==jobId) { jobId=m.job.id;const baseline=snapshot.baselines?.[jobId];nextRevision=baseline===undefined?0:baseline+1;blocked=false }
     if (blocked) continue
     const revision=mutationRevision(m)

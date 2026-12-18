@@ -4,7 +4,7 @@ import {parseCommercialHistory,planCommercialSync} from '../../../packages/jobs/
 import type {CommercialState} from '../../../packages/jobs/commercial.ts'
 import {parseDerivedHistory,derivedEqual} from '../../../packages/jobs/derived-history.ts'
 import type {JobTransport} from '../../../packages/jobs/supabase-transport.ts'
-import {readDerivedLocal,appendCommercialLocal} from './job-store'
+import {readDerivedLocal,appendCommercialLocal ,retainSyncConflict} from './job-store'
 export async function syncCommercial(transport:JobTransport,verified:ReadonlyMap<string,EvidenceManifest>){
  const local=await readDerivedLocal(transport.workspace),remote=await transport.pullCommercial(),derived=await transport.pullDerived()
  const jobs=new Set(local.jobs),localRows=new Map(local.commercial.map(r=>[r.id,r])),server=new Map(remote.map(r=>[r.id,r]))
@@ -21,7 +21,7 @@ export async function syncCommercial(transport:JobTransport,verified:ReadonlyMap
    other=server.has(jobId)?parseCommercialHistory(server.get(jobId),history.estimates):null
   }catch{commercialHeld++;continue}
   const action=planCommercialSync(current,other)
-  if(action==='hold'){commercialHeld++;continue}
+  if(action==='hold'){await retainSyncConflict(transport.workspace,'commercial',jobId,current,other);commercialHeld++;continue}
   if(action==='push'&&current){if(await transport.putCommercial(current,other)==='applied')commercialSynced++;else commercialHeld++}
   else if(action==='pull'&&other){if(await appendCommercialLocal(transport.workspace,current,other))commercialSynced++;else commercialHeld++}
   else commercialSynced++

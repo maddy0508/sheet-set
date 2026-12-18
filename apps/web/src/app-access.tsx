@@ -4,13 +4,14 @@ import type { FormEvent, ReactNode } from 'react'
 import { signInOperator, signOutOperator } from '../../../packages/jobs/operator-auth.ts'
 import type { OperatorSession } from '../../../packages/jobs/operator-auth.ts'
 import { validateBackendConfig } from '../../../packages/jobs/supabase-transport.ts'
+import type {Workspace} from '../../../packages/jobs/sync.ts'
 import { sameWorkspace } from '../../../packages/jobs/sync.ts'
 import { bindWorkspace, readOutbox } from './job-store'
 import { syncLocalJobs } from './job-sync'
 import {requestHostedOutline} from '../../../packages/jobs/hosted-outline.ts'
 import type {HostedOutline} from '../../../packages/jobs/hosted-outline.ts'
 
-export type ConnectedControls={runRoofAi:HostedOutline;syncVersion:number;busy:boolean;message:string;sync:()=>void;signOut:()=>void}
+export type ConnectedControls={workspace:Workspace;runRoofAi:HostedOutline;syncVersion:number;busy:boolean;message:string;sync:()=>void;signOut:()=>void}
 const config={projectUrl:import.meta.env.VITE_SUPABASE_URL??'',publishableKey:import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY??''}
 const hosted=import.meta.env.MODE==='sheetset'||Boolean(config.projectUrl||config.publishableKey)
 function Locked({children}:{children:ReactNode}){
@@ -109,7 +110,7 @@ function HostedAccess({render}:{render:(controls:ConnectedControls)=>ReactNode})
     }catch{if(operation.current===generation)setMessage('Sync unavailable. Saved changes retained.')}
     finally{running.current=false;setBusy(false)}
   }
-  if(session)return <>{render({runRoofAi:async(evidence,consent)=>{if(!navigator.onLine||session.expiresAt<=Date.now()||running.current)throw Error('Connected operator session required.');running.current=true;setBusy(true);try{return await requestHostedOutline(config,session.accessToken,evidence,consent)}finally{running.current=false;setBusy(false)}},syncVersion,busy,message,sync:()=>void sync(),signOut:()=>void signOut()})}</>
+  if(session)return <>{render({workspace:session.workspace,runRoofAi:async(evidence,consent)=>{if(!navigator.onLine||session.expiresAt<=Date.now()||running.current)throw Error('Connected operator session required.');running.current=true;setBusy(true);try{return await requestHostedOutline(config,session.accessToken,evidence,consent)}finally{running.current=false;setBusy(false)}},syncVersion,busy,message,sync:()=>void sync(),signOut:()=>void signOut()})}</>
   if(candidate)return <Locked><h1>Link this device</h1><p>Bind the local workspace and any existing jobs to this verified operator and project. This does not upload records. A different account or project cannot reuse this binding.</p>{message&&<p role="alert">{message}</p>}<div className="actions"><button disabled={busy} onClick={()=>void signOut()}>Cancel</button><button className="primary" disabled={busy} onClick={()=>void adopt()}>Link device</button></div></Locked>
   return <Locked><h1>Operator sign-in</h1><p>Sign in to open the connected workspace. Internet access is required after reopening or session expiry.</p><form onSubmit={signIn}><fieldset disabled={busy}><div className="field"><label htmlFor="login-email">Email</label><input id="login-email" name="email" type="email" autoComplete="username" required/></div><div className="field"><label htmlFor="login-password">Password</label><input id="login-password" name="password" type="password" autoComplete="current-password" required/></div><div className="actions"><button className="primary" type="submit">{busy?'Please wait…':'Sign in'}</button></div></fieldset></form>{message&&<p role="status">{message}</p>}</Locked>
 }

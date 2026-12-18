@@ -4,7 +4,9 @@ import type { FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { prepareJob, searchJobs, prepareJobUpdate, duplicateCandidates } from '../../../packages/jobs/jobs'
 import type { JobErrors, JobInput, JobRecord, JobStatus } from '../../../packages/jobs/jobs'
+import {isUnacknowledged} from '../../../packages/jobs/sync.ts'
 import { listJobs, saveJob, readDraft, writeDraft, updateJob, readOutbox } from './job-store'
+import {ConflictReview} from './conflict-review'
 import { Settings } from './settings'
 import { RoofMeasurement } from './roof-measurement'
 
@@ -42,7 +44,7 @@ function App({connected}:{connected?:ConnectedControls}) {
   const [jobPending, setJobPending] = useState<Record<string,number>>({})
   useEffect(() => {
     let active = true
-    readOutbox().then(snapshot => { if(active) {const pending=snapshot.entries.filter(entry=>entry.state!=='applied');setPendingCount(pending.length);setConflictCount(pending.filter(entry=>entry.state==='conflict'||entry.state==='failed').length);const byJob:Record<string,number>={};for(const entry of pending){const id=entry.mutation.job.id;byJob[id]=(byJob[id]??0)+1}setJobPending(byJob)} }, () => {if(active) setPendingCount(null)})
+    readOutbox().then(snapshot => { if(active) {const pending=snapshot.entries.filter(isUnacknowledged);setPendingCount(pending.length);setConflictCount(pending.filter(entry=>entry.state==='conflict'||entry.state==='failed').length);const byJob:Record<string,number>={};for(const entry of pending){const id=entry.mutation.job.id;byJob[id]=(byJob[id]??0)+1}setJobPending(byJob)} }, () => {if(active) setPendingCount(null)})
     return () => { active = false }
   }, [records, connected?.syncVersion])
   const heading = useRef<HTMLHeadingElement>(null)
@@ -120,6 +122,7 @@ function App({connected}:{connected?:ConnectedControls}) {
           {records.state === 'error' && <div className="panel empty"><p role="alert">Jobs could not be loaded.</p><button onClick={() => { setRecords({state:'loading'}); retryLoad(n => n + 1) }}>Try again</button></div>}
           {records.state === 'ready' && <>
             <p className="storage-status">{connected ? 'Connected workspace · Job records sync' : 'Device records only · Server sync not connected'}{pendingCount !== null && <> · {pendingCount} pending changes</>}{conflictCount>0 && <> · {conflictCount} require review</>}</p>
+            {connected&&<ConflictReview workspace={connected.workspace} version={connected.syncVersion+loadAttempt} busy={connected.busy} onResolved={()=>retryLoad(n=>n+1)}/>}
             <div className="metric-grid">{statuses.filter(status => status !== 'archived').map(status => <button key={status} className="panel metric" onClick={() => {setQuery('');setStatusFilter(status);setShowArchived(false);setScreen({name:'jobs'})}}><span>{statusLabel(status)} jobs</span><strong>{rows.filter(row => row.job.status === status).length}</strong></button>)}</div>
             <section className="panel"><h2 className="panel-title">Recent jobs</h2>{rows.filter(row => row.job.status !== 'archived').length === 0 ? <p className="empty">No jobs yet</p> : <ul className="job-list">{rows.filter(row => row.job.status !== 'archived').slice(0,5).map(record => <li key={record.job.id}><button className="job-row" onClick={() => setScreen({name:'detail',record})}><span><strong>{record.property.address}</strong><span className="customer">{record.customer.name}</span></span><span className="status">{statusLabel(record.job.status)}</span></button></li>)}</ul>}</section>
           </>}

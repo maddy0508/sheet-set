@@ -25,13 +25,14 @@ import {measureRoof} from '../../../packages/jobs/roof-model.ts'
 import {buildRoof3d} from '../../../packages/jobs/roof-3d.ts'
 import type {RoofPlane} from '../../../packages/jobs/roof-model.ts'
 import type { RoofMeasurementRevision } from '../../../packages/jobs/roof-geometry.ts'
-import {planIncomingJobs} from '../../../packages/jobs/incoming-jobs.ts'
-import { sameWorkspace } from '../../../packages/jobs/sync.ts'
+import {planIncomingPage} from '../../../packages/jobs/incoming-jobs.ts'
+import type {JobPage,JobPullCheckpoint} from '../../../packages/jobs/incoming-jobs.ts'
+import { sameWorkspace,isUnacknowledged } from '../../../packages/jobs/sync.ts'
 import type { OutboxEntry, RecordedOutcome, Workspace } from '../../../packages/jobs/sync.ts'
 import type { CreateJobMutation, Customer, Job, JobRecord, Property, JobInput, UpdateJobMutation } from '../../../packages/jobs/jobs'
 
 const databaseName = 'sheet-set'
-const databaseVersion = 10
+const databaseVersion = 11
 const jobStores = ['customers', 'properties', 'jobs']
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -40,7 +41,7 @@ function openDatabase(): Promise<IDBDatabase> {
     let blocked = false
 
     request.onupgradeneeded = () => {
-      for (const store of [...jobStores, 'outbox', 'drafts', 'settings', 'syncMeta', 'roofMeasurements', 'propertyLocations', 'imageEvidence', 'takeoffs', 'materialProfiles', 'estimates', 'commercial']) {
+      for (const store of [...jobStores, 'outbox', 'drafts', 'settings', 'syncMeta', 'roofMeasurements', 'propertyLocations', 'imageEvidence', 'takeoffs', 'materialProfiles', 'estimates', 'commercial', 'syncConflicts']) {
         if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store, { keyPath: 'id' })
       }
     }
@@ -452,22 +453,35 @@ export async function saveInvoiceTemplate(file:Blob):Promise<InvoiceTemplate>{
  try{const tx=db.transaction('settings','readwrite',{durability:'strict'}),completion=committed(tx);tx.objectStore('settings').put(record);await completion;return record}finally{db.close()}
 }
 
-export async function mergeIncomingJobs(workspace:Workspace,remote:JobRecord[]):Promise<{received:number;held:number}>{
+export async function readJobPullCheckpoint(workspace:Workspace):Promise<JobPullCheckpoint>{
+ const db=await openDatabase()
+ try{const tx=db.transaction('syncMeta','readonly'),meta=tx.objectStore('syncMeta'),binding=meta.get('workspace'),checkpoint=meta.get('job-pull');await committed(tx);if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace changed.');return checkpoint.result?.checkpoint??{cursor:'0',held:[]}}finally{db.close()}
+}
+export async function mergeIncomingJobs(workspace:Workspace,after:string,page:JobPage):Promise<{received:number;held:number}>{
  const db=await openDatabase()
  try{
-  const tx=db.transaction([...jobStores,'outbox','syncMeta'],'readwrite',{durability:'strict'}),done=committed(tx)
+  const tx=db.transaction([...jobStores,'outbox','syncMeta','syncConflicts'],'readwrite',{durability:'strict'}),done=committed(tx)
   const jobs=tx.objectStore('jobs'),customers=tx.objectStore('customers'),properties=tx.objectStore('properties'),meta=tx.objectStore('syncMeta')
-  const js=jobs.getAll(),cs=customers.getAll(),ps=properties.getAll(),entries=tx.objectStore('outbox').getAll(),binding=meta.get('workspace'),checkpoints=meta.get('job-baselines')
+  const js=jobs.getAll(),cs=customers.getAll(),ps=properties.getAll(),entries=tx.objectStore('outbox').getAll(),binding=meta.get('workspace'),checkpoints=meta.get('job-baselines'),pull=meta.get('job-pull')
   let result={received:0,held:0}
-  checkpoints.onsuccess=()=>{
+  pull.onsuccess=()=>{
    try{
     if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace changed.')
     const c=new Map((cs.result as Customer[]).map(r=>[r.id,r])),p=new Map((ps.result as Property[]).map(r=>[r.id,r]))
     const local=(js.result as Job[]).map(job=>{const customer=c.get(job.customerId),property=p.get(job.propertyId);if(!customer||!property)throw Error('Incomplete links');return {job,customer,property}})
-    const plan=planIncomingJobs(local,entries.result as OutboxEntry[],remote)
+    const checkpoint:JobPullCheckpoint=pull.result?.checkpoint??{cursor:'0',held:[]}
+    if(checkpoint.cursor!==after)throw Error('Pull checkpoint changed.')
+    const plan=planIncomingPage(local,entries.result as OutboxEntry[],checkpoint,page)
+    const conflictStore=tx.objectStore('syncConflicts')
+    for(const change of plan.held){
+     const current=local.find(row=>row.job.id===change.record.job.id)??null
+     const id='job:'+change.record.job.id+':'+change.cursor+':'+(current?.job.revision??0)
+     const existing=conflictStore.get(id)
+     existing.onsuccess=()=>{if(!existing.result)conflictStore.add({id,kind:'job',key:change.record.job.id,local:current,remote:change.record,at:new Date().toISOString()})}
+    }
     const baselines={...(checkpoints.result?.baselines??{})}
     for(const row of plan.accepted){jobs.put(row.job);customers.put(row.customer);properties.put(row.property);baselines[row.job.id]=row.job.revision??0}
-    meta.put({id:'job-baselines',baselines});result={received:plan.accepted.length,held:plan.held}
+    meta.put({id:'job-baselines',baselines});meta.put({id:'job-pull',checkpoint:{cursor:plan.cursor,held:plan.held}});result={received:plan.accepted.length,held:plan.held.length}
    }catch{tx.abort()}
   }
   await done;return result
@@ -510,7 +524,7 @@ export async function readCaptureLocal(workspace:Workspace):Promise<{rows:Captur
   const tx=db.transaction(['roofMeasurements','propertyLocations','jobs','outbox','syncMeta'],'readonly'),roofs=tx.objectStore('roofMeasurements').getAll(),locations=tx.objectStore('propertyLocations').getAll(),jobs=tx.objectStore('jobs').getAll(),outbox=tx.objectStore('outbox').getAll(),binding=tx.objectStore('syncMeta').get('workspace')
   await committed(tx)
   if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
-  const pending=new Set((outbox.result as OutboxEntry[]).filter(e=>e.state!=='applied').map(e=>e.mutation.job.id)),rows:CaptureHistory[]=[],blocked:string[]=[]
+  const pending=new Set((outbox.result as OutboxEntry[]).filter(isUnacknowledged).map(e=>e.mutation.job.id)),rows:CaptureHistory[]=[],blocked:string[]=[]
   const jobIds=(jobs.result as Job[]).map(j=>j.id)
   for(const jobId of jobIds)for(const [kind,records] of [['roof',roofs.result],['location',locations.result]] as const){
    const group=(records as (RoofMeasurementRevision|PropertyLocationRevision)[]).filter(r=>r.jobId===jobId).sort((a,b)=>a.revision-b.revision)
@@ -530,7 +544,7 @@ export async function appendCaptureLocal(workspace:Workspace,expected:CaptureHis
   all.onsuccess=()=>{
    try{
     if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
-    if(!job.result||(outbox.result as OutboxEntry[]).some(e=>e.state!=='applied'&&e.mutation.job.id===remote.jobId))return
+    if(!job.result||(outbox.result as OutboxEntry[]).some(e=>isUnacknowledged(e)&&e.mutation.job.id===remote.jobId))return
     const rows=(all.result as (RoofMeasurementRevision|PropertyLocationRevision)[]).filter(r=>r.jobId===remote.jobId).sort((a,b)=>a.revision-b.revision)
     let local:CaptureHistory|null=null
     try{if(rows.length)local=parseCaptureHistory({kind:remote.kind,jobId:remote.jobId,rows})}catch{return}
@@ -554,7 +568,7 @@ export async function readDerivedLocal(workspace:Workspace){
   const tx=db.transaction(['jobs','roofMeasurements','takeoffs','estimates','commercial','outbox','syncMeta'],'readonly'),jobs=tx.objectStore('jobs').getAll(),roofs=tx.objectStore('roofMeasurements').getAll(),takeoffs=tx.objectStore('takeoffs').getAll(),estimates=tx.objectStore('estimates').getAll(),commercial=tx.objectStore('commercial').getAll(),entries=tx.objectStore('outbox').getAll(),binding=tx.objectStore('syncMeta').get('workspace')
   await committed(tx)
   if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
-  return {jobs:(jobs.result as Job[]).map(j=>j.id),roofs:roofs.result as RoofMeasurementRevision[],takeoffs:takeoffs.result as TakeoffRevision[],estimates:estimates.result as EstimateRevision[],commercial:commercial.result as CommercialState[],blocked:new Set((entries.result as OutboxEntry[]).filter(e=>e.state!=='applied').map(e=>e.mutation.job.id))}
+  return {jobs:(jobs.result as Job[]).map(j=>j.id),roofs:roofs.result as RoofMeasurementRevision[],takeoffs:takeoffs.result as TakeoffRevision[],estimates:estimates.result as EstimateRevision[],commercial:commercial.result as CommercialState[],blocked:new Set((entries.result as OutboxEntry[]).filter(isUnacknowledged).map(e=>e.mutation.job.id))}
  }finally{db.close()}
 }
 export async function appendDerivedLocal(workspace:Workspace,expected:DerivedHistory|null,remote:DerivedHistory):Promise<boolean>{
@@ -565,7 +579,7 @@ export async function appendDerivedLocal(workspace:Workspace,expected:DerivedHis
   binding.onsuccess=()=>{
    try{
     if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
-    if(!job.result||(entries.result as OutboxEntry[]).some(e=>e.state!=='applied'&&e.mutation.job.id===remote.jobId))return
+    if(!job.result||(entries.result as OutboxEntry[]).some(e=>isUnacknowledged(e)&&e.mutation.job.id===remote.jobId))return
     const ts=(allT.result as TakeoffRevision[]).filter(r=>r.jobId===remote.jobId).sort((a,b)=>a.revision-b.revision),es=(allE.result as EstimateRevision[]).filter(r=>r.jobId===remote.jobId).sort((a,b)=>a.revision-b.revision)
     const local=ts.length||es.length?{jobId:remote.jobId,takeoffs:ts,estimates:es}:null
     if(!derivedEqual(local,expected))return
@@ -589,7 +603,7 @@ export async function appendCommercialLocal(workspace:Workspace,expected:Commerc
   binding.onsuccess=()=>{
    try{
     if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
-    if(!job.result||(entries.result as OutboxEntry[]).some(e=>e.state!=='applied'&&e.mutation.job.id===remote.id))return
+    if(!job.result||(entries.result as OutboxEntry[]).some(e=>isUnacknowledged(e)&&e.mutation.job.id===remote.id))return
     const rows=all.result as CommercialState[],current=rows.find(r=>r.id===remote.id)??null
     if(!commercialEqual(current,expected)||planCommercialSync(current,remote)!=='pull')return
     const group={jobId:remote.id,takeoffs:(takeoffs.result as TakeoffRevision[]).filter(r=>r.jobId===remote.id).sort((a,b)=>a.revision-b.revision),estimates:(estimates.result as EstimateRevision[]).filter(r=>r.jobId===remote.id).sort((a,b)=>a.revision-b.revision)}
@@ -635,7 +649,7 @@ export async function readEvidenceLocal(workspace:Workspace):Promise<{records:Im
   const tx=db.transaction(['imageEvidence','jobs','outbox','syncMeta'],'readonly'),records=tx.objectStore('imageEvidence').getAll(),jobs=tx.objectStore('jobs').getAll(),outbox=tx.objectStore('outbox').getAll(),binding=tx.objectStore('syncMeta').get('workspace')
   await committed(tx)
   if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
-  const pending=new Set((outbox.result as OutboxEntry[]).filter(e=>e.state!=='applied').map(e=>e.mutation.job.id))
+  const pending=new Set((outbox.result as OutboxEntry[]).filter(isUnacknowledged).map(e=>e.mutation.job.id))
   return {records:records.result as ImageEvidence[],jobs:(jobs.result as Job[]).map(j=>j.id).filter(id=>!pending.has(id))}
  }finally{db.close()}
 }
@@ -648,7 +662,7 @@ export async function installEvidenceLocal(workspace:Workspace,record:ImageEvide
   let installed=false
   current.onsuccess=()=>{try{
    if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
-   if(current.result||!job.result||(outbox.result as OutboxEntry[]).some(e=>e.state!=='applied'&&e.mutation.job.id===record.jobId))return
+   if(current.result||!job.result||(outbox.result as OutboxEntry[]).some(e=>isUnacknowledged(e)&&e.mutation.job.id===record.jobId))return
    store.add(record);installed=true
   }catch{tx.abort()}}
   await done;return installed
@@ -661,4 +675,54 @@ export async function deferOutbox(workspace:Workspace,id:string,attempts:number,
  entry.onsuccess=()=>{if(!sameWorkspace(binding.result?.workspace??null,workspace)||entry.result?.state!=='pending'){tx.abort();return}outbox.put({...entry.result,attempts,nextAttemptAt})}
  await completion
  }finally{db.close()}
+}
+
+export type SyncConflict={id:string;kind:string;key:string;local:unknown;remote:unknown;at:string}
+export async function retainSyncConflict(workspace:Workspace,kind:string,key:string,local:unknown,remote:unknown){
+ const bytes=new TextEncoder().encode(JSON.stringify([kind,key,local,remote]))
+ const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('')
+ const db=await openDatabase()
+ try{const tx=db.transaction(['syncMeta','syncConflicts'],'readwrite',{durability:'strict'}),done=committed(tx),binding=tx.objectStore('syncMeta').get('workspace'),store=tx.objectStore('syncConflicts'),existing=store.get(id)
+  existing.onsuccess=()=>{if(!sameWorkspace(binding.result?.workspace??null,workspace)){tx.abort();return}if(!existing.result)store.add({id,kind,key,local,remote,at:new Date().toISOString()})}
+  await done
+ }finally{db.close()}
+}
+export async function readSyncConflicts(workspace:Workspace):Promise<{history:SyncConflict[];checkpoint:JobPullCheckpoint}>{
+ const db=await openDatabase()
+ try{const tx=db.transaction(['syncMeta','syncConflicts'],'readonly'),meta=tx.objectStore('syncMeta'),binding=meta.get('workspace'),pull=meta.get('job-pull'),rows=tx.objectStore('syncConflicts').getAll();await committed(tx)
+  if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace changed.')
+  return {history:rows.result,checkpoint:pull.result?.checkpoint??{cursor:'0',held:[]}}
+ }finally{db.close()}
+}
+/** Explicit operator selection. Never delete the local or remote evidence. */
+export async function acceptHeldServerJob(workspace:Workspace,jobId:string,cursor:string,expectedLocal:JobRecord){
+ if(!navigator.locks)throw Error('Safe cross-tab synchronisation unavailable.')
+ return navigator.locks.request('sheet-set-job-sync',async()=>{
+  const db=await openDatabase()
+  try{
+   const tx=db.transaction([...jobStores,'outbox','syncMeta','syncConflicts'],'readwrite',{durability:'strict'}),done=committed(tx)
+   const meta=tx.objectStore('syncMeta'),jobs=tx.objectStore('jobs'),customers=tx.objectStore('customers'),properties=tx.objectStore('properties'),outbox=tx.objectStore('outbox')
+   const binding=meta.get('workspace'),pull=meta.get('job-pull'),base=meta.get('job-baselines'),j=jobs.get(jobId),cs=customers.getAll(),ps=properties.getAll(),entries=outbox.getAll()
+   entries.onsuccess=()=>{try{
+    if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace changed.')
+    const checkpoint:JobPullCheckpoint=pull.result?.checkpoint
+    const change=checkpoint?.held.find(r=>r.cursor===cursor&&r.record.job.id===jobId)
+    if(!change||!j.result)throw Error('Conflict no longer current.')
+    const row=change.record,job=j.result as Job
+    if(job.customerId!==row.customer.id||job.propertyId!==row.property.id||Date.parse(job.createdAt)!==Date.parse(row.job.createdAt))throw Error('Job identity conflict requires recovery.')
+    const customer=(cs.result as Customer[]).find(c=>c.id===job.customerId),property=(ps.result as Property[]).find(p=>p.id===job.propertyId)
+    if(!customer||!property)throw Error('Incomplete local links.')
+    const local={job,customer,property}
+    if(JSON.stringify(local)!==JSON.stringify(expectedLocal))throw Error('Local version changed.')
+    const superseded=(entries.result as OutboxEntry[]).filter(e=>isUnacknowledged(e)&&e.mutation.job.id===jobId)
+    // Preserve the exact final local snapshot and every superseded mutation.
+    tx.objectStore('syncConflicts').add({id:crypto.randomUUID(),kind:'job-resolution',key:jobId,local:{record:local,mutations:superseded},remote:row,at:new Date().toISOString()})
+    for(const entry of superseded)outbox.put({...entry,state:'superseded'})
+    jobs.put(row.job);customers.put(row.customer);properties.put(row.property)
+    meta.put({id:'job-baselines',baselines:{...base.result?.baselines,[jobId]:row.job.revision??0}})
+    // Keep the held row until the next pull re-evaluates it, even if its cursor is behind the high-water mark.
+   }catch{tx.abort()}}
+   await done
+  }finally{db.close()}
+ })
 }

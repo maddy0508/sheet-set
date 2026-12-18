@@ -3,7 +3,7 @@ import {parseDerivedHistory,planDerivedSync} from '../../../packages/jobs/derive
 import type {DerivedHistory} from '../../../packages/jobs/derived-history.ts'
 import {parseCaptureHistory,captureEqual,validateCaptureSources} from '../../../packages/jobs/capture-history.ts'
 import type {JobTransport} from '../../../packages/jobs/supabase-transport.ts'
-import {readDerivedLocal,appendDerivedLocal} from './job-store'
+import {readDerivedLocal,appendDerivedLocal ,retainSyncConflict} from './job-store'
 export async function syncDerived(transport:JobTransport,verified:ReadonlyMap<string,EvidenceManifest>){
  const local=await readDerivedLocal(transport.workspace),remote=await transport.pullDerived(),capture=await transport.pullCapture()
  const jobs=new Set(local.jobs),server=new Map(remote.map(r=>[r.jobId,r]))
@@ -21,7 +21,7 @@ export async function syncDerived(transport:JobTransport,verified:ReadonlyMap<st
    other=server.has(jobId)?parseDerivedHistory(server.get(jobId),roofs):null
   }catch{derivedHeld++;continue}
   const action=planDerivedSync(current,other)
-  if(action==='hold'){derivedHeld++;continue}
+  if(action==='hold'){await retainSyncConflict(transport.workspace,'derived',jobId,current,other);derivedHeld++;continue}
   if(action==='push'&&current){if(await transport.putDerived(current,other)==='applied')derivedSynced++;else derivedHeld++}
   else if(action==='pull'&&other){if(await appendDerivedLocal(transport.workspace,current,other))derivedSynced++;else derivedHeld++}
   else derivedSynced++
