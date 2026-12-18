@@ -105,19 +105,7 @@ begin
     if item ?| array['imageEvidenceId','aiOutline','proposalJson','proposalSource'] then raise exception 'Unexpected manual source metadata' using errcode='22023'; end if;
    elsif item->>'source'='calibrated-image' then
     if jsonb_typeof(item->'imageEvidenceId') is distinct from 'string' or item ?| array['proposalJson','proposalSource'] or not exists(select 1 from sheet_set_private.image_evidence e where e.owner_id=actor and e.job_id=jid and e.id=(item->>'imageEvidenceId')::uuid and e.complete) then raise exception 'Complete image evidence required' using errcode='22023'; end if;
-    if item ? 'aiOutline' and (jsonb_typeof(item->'aiOutline') is distinct from 'object' or jsonb_typeof(item#>'{aiOutline,runJson}') is distinct from 'string' or jsonb_typeof(item#>'{aiOutline,candidateIndex}') is distinct from 'number' or (item#>>'{aiOutline,candidateIndex}')!~'^[0-9]+
-  if k='location' and (coalesce(item->>'source','') not in ('manual-locator','vicmap-address','gnaf-address') or item->>'crs' is distinct from 'EPSG:4326' or jsonb_typeof(item->'latitude') is distinct from 'number' or jsonb_typeof(item->'longitude') is distinct from 'number' or (item->>'latitude')::numeric not between -44 and -10 or (item->>'longitude')::numeric not between 112 and 154) then raise exception 'Invalid locator' using errcode='22023'; end if;
-  if k='location' and item->>'source'='gnaf-address' and (jsonb_typeof(item->'addressId') is distinct from 'string' or item->>'addressId' not like 'olf:%' or length(item->>'addressId')>400 or coalesce(item->>'qualityCode','') not in ('exact','review') or coalesce(jsonb_typeof(item->'propertyId'),'missing') not in ('string','null') or length(item->>'propertyId')>200) then raise exception 'Invalid national address metadata' using errcode='22023'; end if;
- end loop;
- if (select count(distinct value->>'id') from jsonb_array_elements(p_history->'rows'))<>n then raise exception 'Duplicate capture IDs' using errcode='22023'; end if;
- select payload into prior from sheet_set_private.capture_histories where owner_id=actor and job_id=jid and kind=k;
- if prior=p_history then return jsonb_build_object('status','applied'); end if;
- if prior is distinct from nullif(p_expected,'null'::jsonb) then return jsonb_build_object('status','conflict'); end if;
- if prior is not null and (n<=jsonb_array_length(prior->'rows') or exists(select 1 from jsonb_array_elements(prior->'rows') with ordinality as x(value,idx) where x.value is distinct from (p_history->'rows'->((x.idx-1)::int)))) then return jsonb_build_object('status','conflict'); end if;
- insert into sheet_set_private.capture_histories(owner_id,job_id,kind,payload) values(actor,jid,k,p_history) on conflict(owner_id,job_id,kind) do update set payload=excluded.payload;
- return jsonb_build_object('status','applied');
-end $function$
- or not exists(select 1 from sheet_set_private.image_evidence e where e.owner_id=actor and e.id=(item->>'imageEvidenceId')::uuid and e.metadata->'aiAllowed'='true'::jsonb)) then raise exception 'AI source permission required' using errcode='22023'; end if;
+    if item ? 'aiOutline' and (jsonb_typeof(item->'aiOutline') is distinct from 'object' or jsonb_typeof(item#>'{aiOutline,runJson}') is distinct from 'string' or jsonb_typeof(item#>'{aiOutline,candidateIndex}') is distinct from 'number' or (item#>>'{aiOutline,candidateIndex}')!~'^[0-9]+$' or not exists(select 1 from sheet_set_private.image_evidence e where e.owner_id=actor and e.id=(item->>'imageEvidenceId')::uuid and e.metadata->'aiAllowed'='true'::jsonb)) then raise exception 'AI source permission required' using errcode='22023'; end if;
    elsif item->>'source'='imported-model' then
     if item ?| array['imageEvidenceId','aiOutline'] or jsonb_typeof(item->'proposalJson') is distinct from 'string' or length(item->>'proposalJson') not between 1 and 300000 or jsonb_typeof(item->'proposalSource') is distinct from 'string' or length(trim(item->>'proposalSource')) not between 1 and 240 then raise exception 'Original model proposal required' using errcode='22023'; end if;
    else raise exception 'Unsupported roof source' using errcode='22023';
@@ -132,6 +120,44 @@ end $function$
  if prior is distinct from nullif(p_expected,'null'::jsonb) then return jsonb_build_object('status','conflict'); end if;
  if prior is not null and (n<=jsonb_array_length(prior->'rows') or exists(select 1 from jsonb_array_elements(prior->'rows') with ordinality as x(value,idx) where x.value is distinct from (p_history->'rows'->((x.idx-1)::int)))) then return jsonb_build_object('status','conflict'); end if;
  insert into sheet_set_private.capture_histories(owner_id,job_id,kind,payload) values(actor,jid,k,p_history) on conflict(owner_id,job_id,kind) do update set payload=excluded.payload;
+ return jsonb_build_object('status','applied');
+end $function$
+;
+CREATE OR REPLACE FUNCTION public.put_derived_history(p_history jsonb, p_expected jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare actor uuid:=auth.uid(); jid uuid; prior jsonb; roof jsonb; item jsonb; seq bigint; k text; n int; source jsonb;
+begin
+ if actor is null then raise exception 'Operator access required' using errcode='42501'; end if;
+ perform 1 from sheet_set_private.operator where owner_id=actor for update;
+ if not found then raise exception 'Operator access required' using errcode='42501'; end if;
+ if jsonb_typeof(p_history) is distinct from 'object' or octet_length(p_history::text)>1000000 or jsonb_typeof(p_history->'takeoffs') is distinct from 'array' or jsonb_typeof(p_history->'estimates') is distinct from 'array' or (select count(*) from jsonb_object_keys(p_history))<>3 then raise exception 'Invalid derived history' using errcode='22023'; end if;
+ jid:=(p_history->>'jobId')::uuid;
+ if jid is null or not exists(select 1 from public.jobs where owner_id=actor and id=jid) then raise exception 'Unknown job' using errcode='22023'; end if;
+ select payload into roof from sheet_set_private.capture_histories where owner_id=actor and job_id=jid and kind='roof';
+ if roof is null then raise exception 'Missing source roof' using errcode='22023'; end if;
+ select payload into prior from sheet_set_private.derived_histories where owner_id=actor and job_id=jid;
+ if prior=p_history then return jsonb_build_object('status','applied'); end if;
+ if prior is distinct from nullif(p_expected,'null'::jsonb) then return jsonb_build_object('status','conflict'); end if;
+ foreach k in array array['takeoffs','estimates'] loop
+  n:=jsonb_array_length(p_history->k);
+  if n>100 or (k='takeoffs' and n=0) then raise exception 'Revision limit' using errcode='22023'; end if;
+  if prior is not null and (n<jsonb_array_length(prior->k) or exists(select 1 from jsonb_array_elements(prior->k) with ordinality as x(value,idx) where x.value is distinct from (p_history->k->((x.idx-1)::int)))) then return jsonb_build_object('status','conflict'); end if;
+  if (select count(distinct value->>'id') from jsonb_array_elements(p_history->k))<>n then raise exception 'Duplicate revision' using errcode='22023'; end if;
+  for item,seq in select value,ordinality from jsonb_array_elements(p_history->k) with ordinality loop
+   if jsonb_typeof(item) is distinct from 'object' or (item->>'jobId')::uuid is distinct from jid or (item->>'id')::uuid is null or item->'revision' is distinct from to_jsonb(seq) or item->>'status' is distinct from 'draft' then raise exception 'Invalid revision' using errcode='22023'; end if;
+   if k='takeoffs' then
+    if item->>'algorithm' is distinct from 'convex-strip-v1' or jsonb_typeof(item->'result') is distinct from 'object' or jsonb_typeof(item->'settings') is distinct from 'object' or not exists(select 1 from jsonb_array_elements(roof->'rows') r where r->>'id'=item->>'measurementId' and r->'revision'=item->'measurementRevision' and r->>'source' in ('manual-field','calibrated-image','imported-model')) then raise exception 'Missing supported roof revision' using errcode='22023'; end if;
+   else
+    select r into source from jsonb_array_elements(p_history->'takeoffs') r where r->>'id'=item->>'takeoffId';
+    if source is null or source->>'measurementId' is distinct from item->>'measurementId' or jsonb_typeof(item->'lines') is distinct from 'array' or jsonb_typeof(item->'profile') is distinct from 'object' or jsonb_typeof(item->'manualCharges') is distinct from 'array' or jsonb_typeof(item->'totalCents') is distinct from 'number' or jsonb_typeof(item->'subtotalCents') is distinct from 'number' or jsonb_typeof(item->'taxCents') is distinct from 'number' or (item->>'totalCents')::numeric<>(item->>'subtotalCents')::numeric+(item->>'taxCents')::numeric or (item->>'subtotalCents')::numeric<0 or (item->>'taxCents')::numeric<0 then raise exception 'Invalid estimate reference or totals' using errcode='22023'; end if;
+   end if;
+  end loop;
+ end loop;
+ insert into sheet_set_private.derived_histories(owner_id,job_id,payload) values(actor,jid,p_history) on conflict(owner_id,job_id) do update set payload=excluded.payload;
  return jsonb_build_object('status','applied');
 end $function$
 ;

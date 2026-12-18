@@ -22,6 +22,6 @@ export async function syncLocalJobs(config:BackendConfig,accessToken:string,adop
     const jobs=await mergeIncomingJobs(transport.workspace,remote)
     const shared=await syncShared(transport)
     const {verified,...evidence}=await syncImageEvidence(transport)
-    return {outcome,...jobs,...shared,...evidence,...await syncCapture(transport,verified),...await syncDerived(transport),...await syncCommercial(transport),...await syncInvoiceTemplate(transport)}
+    return {outcome,...jobs,...shared,...evidence,...await syncCapture(transport,verified),...await syncDerived(transport,verified),...await syncCommercial(transport,verified),...await syncInvoiceTemplate(transport)}
   })
 }

@@ -203,7 +203,7 @@ set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
 do $$
 declare jid text:='40000000-0000-4000-8000-000000000001'; eid text:='a0000000-0000-4000-8000-000000000001';
- b bytea:=decode('89504e470d0a1a0a'||repeat('ab',999992),'hex'); tail bytea:=decode('01','hex'); m jsonb; prior jsonb; next jsonb; row jsonb;
+ b bytea:=decode('89504e470d0a1a0a'||repeat('ab',999992),'hex'); tail bytea:=decode('01','hex'); m jsonb; prior jsonb; next jsonb; row jsonb; d jsonb; later jsonb; t jsonb;
 begin
  m:=jsonb_build_object('id',eid,'jobId',jid,'createdAt','2026-12-18T00:00:00Z','filename','fixture.png','widthPx',100,'heightPx',50,'micrometresPerPixel',100000,'sourceName','Fixture','licence','Owned','displayAndMeasureAllowed',true,'aiAllowed',false,'sha256',encode(sha256(b||tail),'hex'),'sizeBytes',1000001,'mimeType','image/png');
  perform pg_temp.assert_true(public.read_image_evidence_manifest()='[]'::jsonb,'initial image manifest empty');
@@ -223,6 +223,10 @@ begin
  perform pg_temp.assert_true(public.put_image_evidence_chunk(jsonb_set(m,'{sourceName}','"Changed"'),1,encode(tail,'base64'))->>'status'='conflict','cannot rewrite calibration provenance');
  begin perform public.put_capture_history(jsonb_set(next,array['rows',(jsonb_array_length(prior->'rows'))::text,'aiOutline'],'{"runJson":"{}","candidateIndex":0}'),prior);raise exception 'FAIL: missing AI permission';exception when invalid_parameter_value then null;end;
  perform pg_temp.assert_true(public.put_capture_history(next,prior)->>'status'='applied','complete image backed history can append');
+ select x into d from jsonb_array_elements(public.read_derived_histories()) x where x->>'jobId'=jid;
+ t:=(d->'takeoffs'->0)||jsonb_build_object('id','60000000-0000-4000-8000-000000000099','revision',jsonb_array_length(d->'takeoffs')+1,'measurementId',row->>'id','measurementRevision',row->'revision');
+ later:=jsonb_set(d,'{takeoffs}',d->'takeoffs'||jsonb_build_array(t));
+ perform pg_temp.assert_true(public.put_derived_history(later,d)->>'status'='applied','derived history accepts complete source-backed roof');
  m:=m||jsonb_build_object('id','a0000000-0000-4000-8000-000000000002','sizeBytes',1,'sha256',repeat('0',64));
  perform pg_temp.assert_true(public.put_image_evidence_chunk(m,0,'AQ==')->>'status'='invalid','wrong hash never published');
  perform pg_temp.assert_true(jsonb_array_length(public.read_image_evidence_manifest())=1,'invalid transfer not visible');

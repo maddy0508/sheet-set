@@ -37,3 +37,8 @@ test('only exact prefix extension is transferred; divergence and mixed extension
 test('missing source and forged job IDs never accepted',()=>{
  for(const value of [{...history,estimates:[{...estimate,takeoffId:'unknown'}]},{...history,estimates:[{...estimate,jobId:'other'}]},{...history,takeoffs:[{...takeoff,revision:2}]}])assert.throws(()=>parseDerivedHistory(value,[roof]))
 })
+
+test('derived quantities can be replayed from a synced source-backed draft, not just field measurements',()=>{
+ const source:RoofMeasurementRevision={...roof,source:'calibrated-image',imageEvidenceId:'a0000000-0000-4000-8000-000000000001'}
+ assert.equal(parseDerivedHistory(history,[source]).takeoffs[0]!.result.sheetCount,14)
+})

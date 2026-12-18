@@ -27,7 +27,7 @@ export function parseDerivedHistory(raw:unknown,roofs:readonly RoofMeasurementRe
  const h=parseDerivedEnvelope(raw)
  for(const t of h.takeoffs){
   const roof=roofs.find(r=>r.id===t.measurementId&&r.jobId===h.jobId&&r.revision===t.measurementRevision)
-  if(!roof||roof.source!=='manual-field'||t.algorithm!=='convex-strip-v1'||!t.settings||Object.keys(t.settings).length!==3)throw Error('Missing supported source roof revision.')
+  if(!roof||!['manual-field','calibrated-image','imported-model'].includes(roof.source)||t.algorithm!=='convex-strip-v1'||!t.settings||Object.keys(t.settings).length!==3)throw Error('Missing supported source roof revision.')
   const result=deriveRoofTakeoff(roof.planes??[{vertices:roof.vertices,pitchCentidegrees:roof.pitchCentidegrees}],t.settings)
   if(!result||canonical(result)!==canonical(t.result))throw Error('Takeoff differs from source geometry.')
  }

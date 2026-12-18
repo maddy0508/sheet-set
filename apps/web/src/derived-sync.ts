@@ -1,9 +1,10 @@
+import type {EvidenceManifest} from '../../../packages/jobs/image-evidence-sync.ts'
 import {parseDerivedHistory,planDerivedSync} from '../../../packages/jobs/derived-history.ts'
 import type {DerivedHistory} from '../../../packages/jobs/derived-history.ts'
-import {parseCaptureHistory,captureEqual} from '../../../packages/jobs/capture-history.ts'
+import {parseCaptureHistory,captureEqual,validateCaptureSources} from '../../../packages/jobs/capture-history.ts'
 import type {JobTransport} from '../../../packages/jobs/supabase-transport.ts'
 import {readDerivedLocal,appendDerivedLocal} from './job-store'
-export async function syncDerived(transport:JobTransport){
+export async function syncDerived(transport:JobTransport,verified:ReadonlyMap<string,EvidenceManifest>){
  const local=await readDerivedLocal(transport.workspace),remote=await transport.pullDerived(),capture=await transport.pullCapture()
  const jobs=new Set(local.jobs),server=new Map(remote.map(r=>[r.jobId,r]))
  let derivedSynced=0,derivedHeld=0
@@ -15,6 +16,7 @@ export async function syncDerived(transport:JobTransport){
   try{
    const source=capture.find(r=>r.jobId===jobId&&r.kind==='roof')
    if(!source||!captureEqual(parseCaptureHistory({kind:'roof',jobId,rows:roofs}),source))throw Error('Roof must be synchronised first.')
+   validateCaptureSources(source,verified)
    current=ts.length||es.length?parseDerivedHistory({jobId,takeoffs:ts,estimates:es},roofs):null
    other=server.has(jobId)?parseDerivedHistory(server.get(jobId),roofs):null
   }catch{derivedHeld++;continue}
