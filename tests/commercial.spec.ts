@@ -114,6 +114,7 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
   for(const image of rows[5]!) {image.originalHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await image.blob.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');delete image.blob}
   return JSON.parse(JSON.stringify(Object.fromEntries(stores.map((k,i)=>[k,rows[i]]))))
  })
+ console.log('Synthetic property, manual measurement, takeoff, quote, invoice and offline reopen passed')
  const source=await snapshot(page)
  expect(source.propertyLocations![0]!.source).toBe('gnaf-address')
  expect(source.imageEvidence![0]!.originalHash).toBe(createHash('sha256').update(original).digest('hex'))
@@ -123,10 +124,13 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
  await page.getByRole('button',{name:'Settings',exact:true}).click()
  const pass='synthetic-backup-password'
  await page.getByLabel('Backup passphrase (12+ characters)',{exact:true}).fill(pass)
- const downloadPromise=page.waitForEvent('download')
+ const downloadPromise=page.waitForEvent('download',{timeout:15000})
+ void downloadPromise.catch(()=>{})
  await page.getByRole('button',{name:'Export encrypted backup'}).click()
+ try{await expect(page.getByText(/Encrypted backup prepared/)).toBeVisible({timeout:12000})}catch(error){console.log('Backup panel status:',await page.locator('section').filter({has:page.getByRole('heading',{name:'Backup and recovery'})}).getByRole('status').allTextContents());throw error}
  const file=await downloadPromise
  const path=testInfo.outputPath('synthetic.ssbackup');await file.saveAs(path)
+ console.log('Encrypted backup downloaded')
  const contents=await readFile(path);expect(contents.toString()).not.toContain('Estimate fixture')
  const restore=async(p:Page,bytes:Buffer,password=pass)=>{
   await p.getByLabel('Restore backup file').setInputFiles({name:'synthetic.ssbackup',mimeType:'application/json',buffer:bytes})
@@ -134,12 +138,17 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
   p.once('dialog',d=>d.accept())
   await p.getByRole('button',{name:'Restore encrypted backup'}).click()
  }
+ await restore(page,contents.subarray(0,contents.length-10))
+ await expect(page.getByText('Backup file is malformed or incomplete.',{exact:true})).toBeVisible()
+ expect(await snapshot(page)).toEqual(source)
  await restore(page,contents)
  await expect(page.getByText('Restore requires an empty workspace. Existing records were not altered.',{exact:true})).toBeVisible()
  expect(await snapshot(page)).toEqual(source)
+ console.log('Existing workspace preserved')
+ await context.setOffline(false)
  const target=await browser.newContext({baseURL:'http://127.0.0.1:4173'})
  try{
-  const p=await target.newPage();await p.goto('/')
+  const p=await target.newPage();await p.goto('/',{timeout:15000})
   await p.getByRole('button',{name:'Settings',exact:true}).click()
   await restore(p,contents.subarray(0,contents.length-10))
   await expect(p.getByText('Backup file is malformed or incomplete.',{exact:true})).toBeVisible()
@@ -148,10 +157,13 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
   await expect(p.getByText(/Backup authentication failed/)).toBeVisible()
   expect((await snapshot(p)).jobs).toEqual([])
   await restore(p,contents)
-  await expect(p.getByRole('heading',{name:'Dashboard',exact:true})).toBeVisible()
-  expect(await snapshot(p)).toEqual(source)
-  await p.getByRole('button',{name:/5 Estimate Road/}).click()
-  await p.getByText('Quotes, invoices & payments',{exact:true}).click()
+  await expect(p.getByRole('heading',{name:'Dashboard',exact:true})).toBeVisible({timeout:10000})
+  expect(await snapshot(p)).toEqual(source);console.log('Restored snapshot identical')
+  await p.getByRole('button',{name:/5 Estimate Road/}).click({timeout:10000})
+  await p.getByText('Automatic roof takeoff',{exact:true}).click()
+  await p.getByText('Draft estimate',{exact:true}).click()
+  await p.getByText('Quotes, invoices & payments',{exact:true}).click({timeout:10000})
   await expect(p.getByText('$1,046.35',{exact:true})).toBeVisible()
+  console.log('Restored invoice balance verified')
  }finally{await target.close()}
 })

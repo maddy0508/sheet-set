@@ -30,3 +30,22 @@ begin
  if has_schema_privilege('authenticated','sheet_set_private','USAGE') or has_schema_privilege('anon','sheet_set_private','USAGE') or has_schema_privilege('service_role','sheet_set_private','USAGE') then raise exception 'Private schema exposed';end if;
 end $$;
 select 'All application tables classified; RPC-only direct access denied' as result;
+-- Real role-switching negative paths, not merely catalogue inspection.
+set role anon;
+do $$ begin
+ begin perform 1 from public.jobs;raise exception 'Anonymous job read allowed';exception when insufficient_privilege then null;end;
+ begin perform public.read_job_page('0',1);raise exception 'Anonymous page call allowed';exception when insufficient_privilege then null;end;
+end $$;
+reset role;
+set role service_role;
+do $$ begin
+ begin perform 1 from public.jobs;raise exception 'Service role direct job read allowed';exception when insufficient_privilege then null;end;
+ begin perform public.apply_job_mutation('{}');raise exception 'Service role mutation call allowed';exception when insufficient_privilege then null;end;
+end $$;
+reset role;
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+do $$ begin
+ begin update public.jobs set notes='direct mutation' where false;raise exception 'Direct operator UPDATE allowed';exception when insufficient_privilege then null;end;
+end $$;
+reset role;

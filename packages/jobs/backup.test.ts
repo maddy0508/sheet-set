@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {backupStores,emptyBackup,sealBackup,openBackup,validateBackupData} from './backup.ts'
+import {backupStores,emptyBackup,sealBackup,openBackup,validateBackupData,assertRestoreTarget} from './backup.ts'
 const stamp='2026-12-18T00:00:00Z'
 const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
 const password='synthetic-backup-password'
@@ -34,4 +34,16 @@ test('original evidence bytes and hash survive encrypted round trip; altered fil
  assert.deepEqual(Buffer.from(await (restored.imageEvidence[0]!.blob as Blob).arrayBuffer()),bytes)
  const invalid=structuredClone(data);invalid.imageEvidence[0]!.sha256='0'.repeat(64)
  await assert.rejects(sealBackup(invalid,password))
+})
+test('restore only permits an empty device already scoped to the same workspace',()=>{
+ const local=emptyBackup(),source=emptyBackup(),same=emptyBackup(),other=emptyBackup()
+ const binding={id:'workspace',workspace:{origin:'https://example.supabase.co',ownerId:id(7)}}
+ source.syncMeta.push(binding);same.syncMeta.push(binding);other.syncMeta.push({...binding,workspace:{...binding.workspace,ownerId:id(8)}})
+ assert.doesNotThrow(()=>assertRestoreTarget(source,same))
+ assert.doesNotThrow(()=>assertRestoreTarget(local,emptyBackup()))
+ assert.throws(()=>assertRestoreTarget(source,other),/different workspace/)
+ assert.throws(()=>assertRestoreTarget(source,local),/different workspace/)
+ assert.throws(()=>assertRestoreTarget(local,same),/different workspace/)
+ same.jobs.push({id:id(9)})
+ assert.throws(()=>assertRestoreTarget(source,same),/empty workspace/)
 })

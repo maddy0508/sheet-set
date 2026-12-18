@@ -153,6 +153,8 @@ begin
  b:=a||jsonb_build_object('revision',4,'acceptance',jsonb_build_object('quoteId',q->>'id','reference','Email','recordedAt','2026-12-18T00:00:00Z'),'invoice',jsonb_build_object('id','90000000-0000-4000-8000-000000000002','quoteId',q->>'id','createdAt','2026-12-18T00:00:00Z','quote',q),'issued',jsonb_build_object('number','TEST-1','recordedAt','2026-12-18T00:00:00Z'));
  perform pg_temp.assert_true(public.put_commercial_history(b,null)->>'status'='conflict','requires expected state');
  perform pg_temp.assert_true(public.put_commercial_history(b,a)->>'status'='applied','accept and issue exact source');
+ perform pg_temp.assert_true(public.put_commercial_history(b,a)->>'status'='applied','invoice issuance retry idempotent');
+ perform pg_temp.assert_true(jsonb_array_length(public.read_commercial_histories())=1 and (public.read_commercial_histories()#>>'{0,invoice,id}')='90000000-0000-4000-8000-000000000002','exactly one invoice remains');
  p:='{"id":"90000000-0000-4000-8000-000000000003","amountCents":50,"reference":"Fixture receipt","receivedDate":"2026-12-18","recordedAt":"2026-12-18T00:00:00Z"}';
  c:=b||jsonb_build_object('revision',5,'payments',jsonb_build_array(p));
  begin perform public.put_commercial_history(jsonb_set(c,'{payments,0,amountCents}','111'),b);raise exception 'FAIL: overpayment accepted';exception when invalid_parameter_value then null;end;

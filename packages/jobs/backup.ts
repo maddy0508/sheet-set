@@ -9,6 +9,7 @@ import {encodeInvoiceTemplate,parseInvoiceTemplate} from './invoice-template-syn
 import type {InvoiceTemplate} from './commercial-document.ts'
 import type {RoofMeasurementRevision} from './roof-geometry.ts'
 import type {EstimateRevision} from './estimate.ts'
+import {sameWorkspace} from './sync.ts'
 import type {Workspace} from './sync.ts'
 export const backupStores=['customers','properties','jobs','outbox','drafts','settings','syncMeta','roofMeasurements','propertyLocations','imageEvidence','takeoffs','materialProfiles','estimates','commercial','syncConflicts'] as const
 export type BackupStore=typeof backupStores[number]
@@ -32,6 +33,11 @@ export function backupWorkspace(data:BackupData):Workspace|null{
  const w=obj(raw.workspace)
  if(typeof w.origin!=='string'||!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(w.origin)||!uuid(w.ownerId))throw Error('Invalid backup workspace.')
  return {origin:w.origin,ownerId:w.ownerId}
+}
+export function assertRestoreTarget(data:BackupData,target:BackupData){
+ const source=backupWorkspace(data),binding=backupWorkspace(target)
+ if(source?!binding||!sameWorkspace(binding,source):!!binding)throw Error('Backup belongs to a different workspace. Sign in and link a clean device to the same operator before restoring.')
+ if(backupStores.some(k=>target[k].some(r=>!(k==='syncMeta'&&r.id==='workspace'))))throw Error('Restore requires an empty workspace. Existing records were not altered.')
 }
 function normalizedJob(job:Row){return {...job,revision:job.revision??0,activity:job.activity??[]}}
 export async function validateBackupData(input:unknown):Promise<BackupData>{

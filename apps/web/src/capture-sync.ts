@@ -8,7 +8,7 @@ export async function syncCapture(transport:JobTransport,verified:ReadonlyMap<st
  let captureSynced=0,captureHeld=blocked.size
  for(const key of new Set([...l.keys(),...r.keys()])){
   const current=l.get(key)??null,server=r.get(key)??null
-  if(blocked.has(key))continue
+  if(blocked.has(key)){if(current&&server&&planCaptureSync(current,server)==='hold')await retainSyncConflict(transport.workspace,'capture',key,current,server);continue}
   if(!jobs.has((current??server)!.jobId)){captureHeld++;continue}
   try{if(current)validateCaptureSources(current,verified);if(server)validateCaptureSources(server,verified)}catch{if(current&&server)await retainSyncConflict(transport.workspace,'capture',key,current,server);captureHeld++;continue}
   const action=planCaptureSync(current,server)

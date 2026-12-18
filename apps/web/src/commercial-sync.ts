@@ -10,7 +10,7 @@ export async function syncCommercial(transport:JobTransport,verified:ReadonlyMap
  const jobs=new Set(local.jobs),localRows=new Map(local.commercial.map(r=>[r.id,r])),server=new Map(remote.map(r=>[r.id,r]))
  let commercialSynced=0,commercialHeld=0
  for(const jobId of new Set([...localRows.keys(),...server.keys()])){
-  if(!jobs.has(jobId)||local.blocked.has(jobId)){commercialHeld++;continue}
+  if(!jobs.has(jobId)||local.blocked.has(jobId)){const pending=localRows.get(jobId)??null,other=server.get(jobId)??null;if(pending&&other&&planCommercialSync(pending,other)==='hold')await retainSyncConflict(transport.workspace,'commercial',jobId,pending,other);commercialHeld++;continue}
   let current:CommercialState|null=null,other:CommercialState|null=null
   try{
    validateCaptureSources(parseCaptureHistory({kind:'roof',jobId,rows:local.roofs.filter(r=>r.jobId===jobId).sort((a,b)=>a.revision-b.revision)}),verified)

@@ -1,4 +1,4 @@
-import {backupStores,emptyBackup,backupWorkspace,sealBackup,openBackup} from '../../../packages/jobs/backup.ts'
+import {backupStores,emptyBackup,assertRestoreTarget,sealBackup,openBackup} from '../../../packages/jobs/backup.ts'
 import type {BackupData} from '../../../packages/jobs/backup.ts'
 import {describeEvidence,evidenceEqual} from '../../../packages/jobs/image-evidence-sync.ts'
 import type {EvidenceManifest} from '../../../packages/jobs/image-evidence-sync.ts'
@@ -29,7 +29,7 @@ import type {RoofPlane} from '../../../packages/jobs/roof-model.ts'
 import type { RoofMeasurementRevision } from '../../../packages/jobs/roof-geometry.ts'
 import {planIncomingPage} from '../../../packages/jobs/incoming-jobs.ts'
 import type {JobPage,JobPullCheckpoint} from '../../../packages/jobs/incoming-jobs.ts'
-import { sameWorkspace,isUnacknowledged } from '../../../packages/jobs/sync.ts'
+import { sameWorkspace,isUnacknowledged,mutationRevision } from '../../../packages/jobs/sync.ts'
 import type { OutboxEntry, RecordedOutcome, Workspace } from '../../../packages/jobs/sync.ts'
 import type { CreateJobMutation, Customer, Job, JobRecord, Property, JobInput, UpdateJobMutation } from '../../../packages/jobs/jobs'
 
@@ -530,9 +530,9 @@ export async function readCaptureLocal(workspace:Workspace):Promise<{rows:Captur
   const jobIds=(jobs.result as Job[]).map(j=>j.id)
   for(const jobId of jobIds)for(const [kind,records] of [['roof',roofs.result],['location',locations.result]] as const){
    const group=(records as (RoofMeasurementRevision|PropertyLocationRevision)[]).filter(r=>r.jobId===jobId).sort((a,b)=>a.revision-b.revision)
-   if(pending.has(jobId)){blocked.push(kind+':'+jobId);continue}
+   if(pending.has(jobId))blocked.push(kind+':'+jobId)
    if(!group.length)continue
-   try{rows.push(parseCaptureHistory({kind,jobId,rows:group}))}catch{blocked.push(kind+':'+jobId)}
+   try{rows.push(parseCaptureHistory({kind,jobId,rows:group}))}catch{if(!blocked.includes(kind+':'+jobId))blocked.push(kind+':'+jobId)}
   }
   return {rows,blocked,jobs:jobIds}
  }finally{db.close()}
@@ -716,7 +716,10 @@ export async function acceptHeldServerJob(workspace:Workspace,jobId:string,curso
     if(!customer||!property)throw Error('Incomplete local links.')
     const local={job,customer,property}
     if(JSON.stringify(local)!==JSON.stringify(expectedLocal))throw Error('Local version changed.')
-    const superseded=(entries.result as OutboxEntry[]).filter(e=>isUnacknowledged(e)&&e.mutation.job.id===jobId)
+    const allEntries=entries.result as OutboxEntry[]
+    const confirmed=Math.max(base.result?.baselines?.[jobId]??0,...allEntries.filter(e=>e.state==='applied'&&e.mutation.job.id===jobId).map(e=>mutationRevision(e.mutation)))
+    if((row.job.revision??0)<confirmed)throw Error('Stale server revision cannot supersede acknowledged data.')
+    const superseded=allEntries.filter(e=>isUnacknowledged(e)&&e.mutation.job.id===jobId)
     // Preserve the exact final local snapshot and every superseded mutation.
     tx.objectStore('syncConflicts').add({id:crypto.randomUUID(),kind:'job-resolution',key:jobId,local:{record:local,mutations:superseded},remote:row,at:new Date().toISOString()})
     for(const entry of superseded)outbox.put({...entry,state:'superseded'})
@@ -754,7 +757,7 @@ export async function exportWorkspaceBackup(password:string):Promise<string>{
 }
 export async function restoreWorkspaceBackup(json:string,password:string){
  // Complete decryption, manifest, original evidence and domain validation before any write.
- const data=await openBackup(json,password),source=backupWorkspace(data)
+ const data=await openBackup(json,password)
  return withBackupLock(async()=>{
   const db=await openDatabase()
   try{
@@ -763,9 +766,7 @@ export async function restoreWorkspaceBackup(json:string,password:string){
    let reason=''
    requests.at(-1)!.onsuccess=()=>{try{
     const target=emptyBackup();for(const [i,k] of backupStores.entries())target[k]=requests[i]!.result
-    const binding=backupWorkspace(target)
-    if(source? !binding||!sameWorkspace(binding,source):!!binding)throw Error('Backup belongs to a different workspace. Sign in and link a clean device to the same operator before restoring.')
-    if(backupStores.some(k=>target[k].some(r=>!(k==='syncMeta'&&r.id==='workspace'))))throw Error('Restore requires an empty workspace. Existing records were not altered.')
+    assertRestoreTarget(data,target)
     for(const k of backupStores)for(const row of data[k]){
      if(k==='syncMeta'&&row.id==='workspace')continue
      tx.objectStore(k).add(row)
