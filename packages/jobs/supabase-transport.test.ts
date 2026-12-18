@@ -51,3 +51,15 @@ test('conflicts, authentication failures and uncertain responses are distinct',a
   assert.deepEqual(await transport.send(mutation),{kind:'retry'})
   assert.deepEqual(await transport.send(mutation),{kind:'retry'})
 })
+test('operator denial during sync is distinct from transient server failure',async()=>{
+ for(const status of [401,403,503]){
+  const rejected=(error:Error)=>status===503?error.name!=='OperatorAccessDenied':error.name==='OperatorAccessDenied'
+  const denial=()=>new Response(null,{status})
+  await assert.rejects(connectJobTransport(config,'user-jwt',fixture([denial()]).request),rejected)
+  const f=fixture([Response.json(operator),denial(),denial(),denial()])
+  const transport=await connectJobTransport(config,'user-jwt',f.request)
+  await assert.rejects(transport.pull('0'),rejected)
+  await assert.rejects(transport.pullImageManifest(),rejected)
+  await assert.rejects(transport.pullInvoiceTemplate(),rejected)
+ }
+})

@@ -1,6 +1,6 @@
 import {describeEvidence,evidenceEqual} from '../../../packages/jobs/image-evidence-sync.ts'
 import type {EvidenceManifest} from '../../../packages/jobs/image-evidence-sync.ts'
-import type {JobTransport} from '../../../packages/jobs/supabase-transport.ts'
+import {OperatorAccessDenied,type JobTransport} from '../../../packages/jobs/supabase-transport.ts'
 import {readEvidenceLocal,installEvidenceLocal} from './job-store'
 export async function syncImageEvidence(transport:JobTransport){
  const verified=new Map<string,EvidenceManifest>();let evidenceSynced=0,evidenceHeld=0
@@ -21,8 +21,8 @@ export async function syncImageEvidence(transport:JobTransport){
      verified.set(id,server)
     }
     evidenceSynced++
-   }catch{evidenceHeld++}
+   }catch(error){if(error instanceof OperatorAccessDenied)throw error;evidenceHeld++}
   }
   return {verified,evidenceSynced,evidenceHeld,evidenceAvailable:true}
- }catch{return {verified,evidenceSynced,evidenceHeld,evidenceAvailable:false}}
+ }catch(error){if(error instanceof OperatorAccessDenied)throw error;return {verified,evidenceSynced,evidenceHeld,evidenceAvailable:false}}
 }

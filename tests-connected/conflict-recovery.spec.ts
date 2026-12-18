@@ -65,3 +65,31 @@ test('held remote revision survives durable cursor advance, retry, explicit reso
  await page.getByRole('button',{name:/1 Cursor Road/}).click()
  await expect(page.getByText('Newer server edit',{exact:true}).first()).toBeVisible()
 })
+
+test('a transient outage keeps the session open but rejected evidence access locks the device',async({page})=>{
+ const headers={'access-control-allow-origin':'*','access-control-allow-headers':'apikey,authorization,content-type','access-control-allow-methods':'POST,OPTIONS'}
+ let status=503
+ await page.route('https://**/*',async route=>{
+  const req=route.request(),url=new URL(req.url())
+  if(url.origin!==origin)return route.abort()
+  if(req.method()==='OPTIONS')return route.fulfill({status:204,headers})
+  if(url.pathname==='/auth/v1/token')return route.fulfill({headers,json:{access_token:'fixture-access',expires_in:3600}})
+  const rpc=url.pathname.split('/').at(-1)
+  if(rpc==='current_sheet_set_operator')return route.fulfill({headers,json:owner})
+  if(rpc==='read_image_evidence_manifest')return route.fulfill({headers,status,json:{}})
+  if(rpc==='read_invoice_template')return route.fulfill({headers,json:null})
+  return route.fulfill({headers,json:[]})
+ })
+ await page.goto('/')
+ await page.getByLabel('Email',{exact:true}).fill('fixture@example.test')
+ await page.getByLabel('Password',{exact:true}).fill('fixture-password')
+ await page.getByRole('button',{name:'Sign in',exact:true}).click()
+ await page.getByRole('button',{name:'Link device'}).click()
+ const sync=page.getByRole('button',{name:'Sync jobs',exact:true})
+ await sync.click()
+ await expect(page.getByText(/Image evidence: unavailable/)).toBeVisible()
+ status=403
+ await sync.click()
+ await expect(page.getByText('Session rejected. Sign in again.')).toBeVisible()
+ await expect(sync).toHaveCount(0)
+})

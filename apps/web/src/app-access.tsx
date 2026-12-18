@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { signInOperator, signOutOperator } from '../../../packages/jobs/operator-auth.ts'
 import type { OperatorSession } from '../../../packages/jobs/operator-auth.ts'
-import { validateBackendConfig } from '../../../packages/jobs/supabase-transport.ts'
+import { OperatorAccessDenied, validateBackendConfig } from '../../../packages/jobs/supabase-transport.ts'
 import type {Workspace} from '../../../packages/jobs/sync.ts'
 import { sameWorkspace } from '../../../packages/jobs/sync.ts'
 import { bindWorkspace, readOutbox } from './job-store'
@@ -114,7 +114,13 @@ function HostedAccess({render}:{render:(controls:ConnectedControls)=>ReactNode})
       if(result.outcome==='auth'){setSession(null);setMessage('Session rejected. Sign in again.')}
       else if(result.outcome==='retry')setMessage('Sync interrupted. Pending changes retained; retry when connected.')
       else setMessage('Job sync complete. '+result.received+' server jobs checked; '+result.held+' held for review. Settings/catalogue: '+result.sharedSynced+' checked, '+result.sharedHeld+' held for review. Image evidence: '+(result.evidenceAvailable?result.evidenceSynced+' checked, '+result.evidenceHeld+' held':'unavailable')+'. Roof/location histories: '+result.captureSynced+' checked, '+result.captureHeld+' held. Takeoff/estimate histories: '+result.derivedSynced+' checked, '+result.derivedHeld+' held. Quotes/invoices/payments: '+result.commercialSynced+' checked, '+result.commercialHeld+' held. Original invoice template: '+result.invoiceTemplateStatus+'. Reopen a job to refresh synced records. Conflicting records retained.')
-    }catch{if(operation.current===generation)setMessage('Sync unavailable. Saved changes retained.')}
+    }catch(error){
+      if(operation.current!==generation)return
+      if(error instanceof OperatorAccessDenied){
+        setSession(null)
+        setMessage('Session rejected. Sign in again.')
+      }else setMessage('Sync unavailable. Saved changes retained.')
+    }
     finally{running.current=false;setBusy(false)}
   }
   if(session)return <>{render({workspace:session.workspace,runRoofAi:async(evidence,consent)=>{if(!navigator.onLine||session.expiresAt<=Date.now()||running.current)throw Error('Connected operator session required.');running.current=true;setBusy(true);try{return await requestHostedOutline(config,session.accessToken,evidence,consent)}finally{running.current=false;setBusy(false)}},syncVersion,busy,message,sync:()=>void sync(),signOut:()=>void signOut()})}</>
