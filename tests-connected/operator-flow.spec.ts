@@ -22,6 +22,7 @@ test('connected build gates records, binds the verified owner and transfers only
   if(url.pathname==='/rest/v1/rpc/read_shared_records'){await route.fulfill({headers,json:shared});return}
   if(url.pathname==='/rest/v1/rpc/put_shared_record'){const {p_record,p_expected}=request.postDataJSON();const i=shared.findIndex(r=>r.id===p_record.id&&r.kind===p_record.kind);if(i>=0&&JSON.stringify(shared[i])!==JSON.stringify(p_expected)){await route.fulfill({headers,json:{status:'conflict'}});return}if(i>=0)shared[i]=p_record;else shared.push(p_record);await route.fulfill({headers,json:{status:'applied',record:p_record}});return}
   if(url.pathname==='/rest/v1/rpc/read_capture_histories'){await route.fulfill({headers,json:capture});return}
+  if(url.pathname==='/rest/v1/rpc/read_derived_histories'){await route.fulfill({headers,json:[]});return}
   if(url.pathname==='/auth/v1/logout'){await route.fulfill({status:204,headers});return}
   await route.fulfill({status:404,headers})
  })

@@ -106,3 +106,13 @@ end $$;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
 do $$ begin begin perform public.read_capture_histories(); raise exception 'FAIL: nonoperator capture'; exception when insufficient_privilege then null; end; end $$;
 reset role;
+
+select pg_temp.assert_true(not has_function_privilege('anon','public.read_derived_histories()','EXECUTE'),'anonymous derived read denied');
+select pg_temp.assert_true(not has_table_privilege('authenticated','sheet_set_private.derived_histories','UPDATE'),'direct derived update denied');
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+select pg_temp.assert_true(public.read_derived_histories()='[]'::jsonb,'initial derived snapshot empty');
+do $$ begin begin perform public.put_derived_history('{"jobId":"40000000-0000-4000-8000-000000000001","takeoffs":[],"estimates":[]}',null); raise exception 'FAIL: missing source accepted'; exception when invalid_parameter_value then null; end; end $$;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+do $$ begin begin perform public.read_derived_histories(); raise exception 'FAIL: nonoperator derived read'; exception when insufficient_privilege then null; end; end $$;
+reset role;
