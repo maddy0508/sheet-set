@@ -37,7 +37,7 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty}:{jobId:string
    result=deriveRoofTakeoff(measurement.planes??[{vertices:measurement.vertices,pitchCentidegrees:measurement.pitchCentidegrees}],settings)
   }catch(cause){validation=cause instanceof Error?cause.message:'Takeoff unavailable.'}
  }
- const same=!!saved&&!!settings&&JSON.stringify(saved.settings)===JSON.stringify(settings)
+ const same=!!saved&&!!settings&&saved.settings.coverWidthMm===settings.coverWidthMm&&saved.settings.blankAllowanceMm===settings.blankAllowanceMm&&saved.settings.cappingAllowanceBasisPoints===settings.cappingAllowanceBasisPoints
  async function save(){
   if(!measurement||geometryDirty||!settings||!result||!history||running.current)return
   running.current=true;setBusy(true);setError('');setMessage('')

@@ -116,3 +116,23 @@ do $$ begin begin perform public.put_derived_history('{"jobId":"40000000-0000-40
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
 do $$ begin begin perform public.read_derived_histories(); raise exception 'FAIL: nonoperator derived read'; exception when insufficient_privilege then null; end; end $$;
 reset role;
+
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+do $$
+declare
+ roof jsonb:='{"kind":"roof","jobId":"40000000-0000-4000-8000-000000000001","rows":[{"id":"50000000-0000-4000-8000-000000000010","jobId":"40000000-0000-4000-8000-000000000001","revision":1,"source":"manual-field","frame":"local-mm","status":"draft","measurement":{},"vertices":[]}]}';
+ a jsonb:='{"jobId":"40000000-0000-4000-8000-000000000001","takeoffs":[{"id":"60000000-0000-4000-8000-000000000010","jobId":"40000000-0000-4000-8000-000000000001","revision":1,"status":"draft","algorithm":"convex-strip-v1","measurementId":"50000000-0000-4000-8000-000000000010","measurementRevision":1,"result":{},"settings":{}}],"estimates":[]}';
+ b jsonb;
+begin
+ perform pg_temp.assert_true(public.put_capture_history(roof,null)->>'status'='applied','derived source fixture');
+ perform pg_temp.assert_true(public.put_derived_history(a,null)->>'status'='applied','first derived write');
+ perform pg_temp.assert_true(public.put_derived_history(a,null)->>'status'='applied','idempotent exact retry');
+ b:=jsonb_set(a,'{estimates}','[{"id":"80000000-0000-4000-8000-000000000010","jobId":"40000000-0000-4000-8000-000000000001","revision":1,"status":"draft","takeoffId":"60000000-0000-4000-8000-000000000010","measurementId":"50000000-0000-4000-8000-000000000010","lines":[],"profile":{},"manualCharges":[],"subtotalCents":100,"taxCents":10,"totalCents":110}]');
+ perform pg_temp.assert_true(public.put_derived_history(b,null)->>'status'='conflict','stale expected record rejected');
+ perform pg_temp.assert_true(public.put_derived_history(b,a)->>'status'='applied','append estimate');
+ perform pg_temp.assert_true(public.put_derived_history(a,b)->>'status'='conflict','history truncation rejected');
+ perform pg_temp.assert_true(public.read_derived_histories()->0=b,'full derived history preserved');
+ begin perform public.put_derived_history(jsonb_set(a,'{takeoffs,0,measurementId}','"missing"'),null); exception when invalid_parameter_value then null; end;
+end $$;
+reset role;
