@@ -1,10 +1,21 @@
 import { expect, test } from '@playwright/test'
 
-for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+for (const viewport of [{ width: 1440, height: 900 }, { width: 768, height: 1024 }, { width: 390, height: 844 }]) {
   test('branded Dashboard and Jobs fit ' + viewport.width + 'px', async ({ page }, testInfo) => {
     await page.setViewportSize(viewport)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.goto('/')
     await expect(page.getByText('No jobs yet')).toBeVisible()
+    const nav=page.getByRole('navigation').getByRole('button')
+    await expect(nav).toHaveText(['Dashboard','Jobs','Maps','Settings'])
+    for(const button of await nav.all()){
+      const bounds=await button.boundingBox()
+      expect(Math.min(bounds!.width,bounds!.height)).toBeGreaterThanOrEqual(44)
+      await expect(button).toHaveCSS('transition-duration','0s')
+    }
+    await page.keyboard.press('Tab')
+    await expect(nav.first()).toBeFocused()
+    await expect(nav.first()).toHaveCSS('outline-style','solid')
     const logo = page.getByRole('img', { name: 'Sheet Set' })
     await expect(logo).toBeVisible()
     await expect.poll(() => logo.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth > 0)).toBe(true)

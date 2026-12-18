@@ -285,3 +285,7 @@ label{color:#c6d0d7}
 .date-filter .filters { padding-inline: 0; }
 .date-filter input { min-width: 0; margin-top: 8px; }
 @media(max-width:480px){ .date-filter .filters { grid-template-columns: 1fr; } }
+.topbar nav button { min-height: 44px; min-width: 44px; }
+@media (prefers-reduced-motion: reduce) {
+  .topbar nav button { transition: none; }
+}
