@@ -44,11 +44,15 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty,releaseId}:{re
   return()=>{active=false}
  },[jobId,measurement?.id])
  const saved=history?.find(r=>r.measurementId===measurement?.id)
- const [link,setLink]=useState<string>()
+ const [check,setCheck]=useState<{takeoffId:string;link?:string;failed?:boolean}>()
+ const checked=check&&check.takeoffId===saved?.id?check:undefined
+ const link=checked?.link
  useEffect(()=>{
   let active=true
-  setLink(undefined)
-  if(saved)takeoffRelease(saved.id).then(id=>{if(active)setLink(id)},()=>{if(active)setError('Release link unavailable.')})
+  if(saved)takeoffRelease(saved).then(
+   link=>{if(active)setCheck({takeoffId:saved.id,link})},
+   ()=>{if(active)setCheck({takeoffId:saved.id,failed:true})}
+  )
   return()=>{active=false}
  },[saved?.id])
  let result:RoofTakeoff|null=null,settings:TakeoffSettings|null=null,validation=''
@@ -59,7 +63,7 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty,releaseId}:{re
    result=deriveRoofTakeoff(measurement.planes??[{vertices:measurement.vertices,pitchCentidegrees:measurement.pitchCentidegrees}],settings)
   }catch(cause){validation=cause instanceof Error?cause.message:'Takeoff unavailable.'}
  }
- const needsLink=!!saved&&!!releaseId&&link!==releaseId
+ const needsLink=!!checked&&!checked.failed&&!!releaseId&&link!==releaseId
  const same=!needsLink&&!!saved&&!!settings&&saved.settings.coverWidthMm===settings.coverWidthMm&&saved.settings.blankAllowanceMm===settings.blankAllowanceMm&&saved.settings.cappingAllowanceBasisPoints===settings.cappingAllowanceBasisPoints
  async function downloadSummary(){
   if(!measurement||!same||!saved||geometryDirty||running.current)return
@@ -67,7 +71,7 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty,releaseId}:{re
   try{
    const [roofs,takeoffs]=await Promise.all([listRoofMeasurements(jobId),listTakeoffs(jobId)])
    if(roofs[0]?.id!==measurement.id||takeoffs[0]?.id!==saved.id)throw Error('Saved revisions changed. Reopen the job before exporting.')
-   const text=materialSummary(roofs[0],takeoffs[0])+'Local measurement release '+(await takeoffRelease(saved.id)??'unlinked draft')+'\n'
+   const text=materialSummary(roofs[0],takeoffs[0])+'Local measurement release '+(await takeoffRelease(saved)??'missing on this device. Draft only. Not approved for manufacture.')+'\n'
    const link=document.createElement('a')
    link.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}))
    link.download='sheet-set-draft-'+saved.id+'.txt'
@@ -108,9 +112,14 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty,releaseId}:{re
  {saved&&<><button type="button" disabled={!result||geometryDirty||!same} onClick={()=>void downloadSummary()}>Download draft material summary</button>
  <p>Plain text includes job and revision IDs, geometry and stock lengths. Keep the file private.</p></>}
  </fieldset>
+ {saved&&<>
+ <p>Saved takeoff revision {saved.revision} · measurement revision {saved.measurementRevision} · {saved.algorithm}</p>
+ {!checked?<p>Checking local measurement sign-off…</p>:checked.failed?
+  <p role="alert">Cannot verify local measurement sign-off. Draft only. Not approved for manufacture.</p>:link?
+  <p>Linked measurement release r{link.split(':').at(-1)} · Device only. Not approved for manufacture.</p>:
+  <p role="status">Measurement sign-off missing on this device for this takeoff. Sync transfers drafts and quotes without sign-offs. Not approved for manufacture.</p>}
+ </>}
  <DraftEstimate jobId={jobId} takeoff={history?.[0]?.measurementId===measurement.id?history[0]:undefined} profiles={profiles} blocked={geometryDirty||!same||busy}/>
- {saved&&<p>Saved takeoff revision {saved.revision} · measurement revision {saved.measurementRevision}</p>}
- {saved&&<p>{link?'Linked measurement release r'+link.split(':').at(-1):'No local release linked'} · {saved.algorithm}</p>}
  </>}
  {message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}
  </details>

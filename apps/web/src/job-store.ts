@@ -842,11 +842,22 @@ export async function signMeasurement(roof:RoofMeasurementRevision,review:Review
  }finally{db.close()}
 }
 
-export async function takeoffRelease(id:string){
+export async function takeoffRelease(takeoff:TakeoffRevision){
  const db=await openDatabase()
  try{
-  const tx=db.transaction('syncMeta','readonly'),req=tx.objectStore('syncMeta').get('takeoff-release:'+id)
+  const tx=db.transaction('syncMeta','readonly'),meta=tx.objectStore('syncMeta')
+  const req=meta.get('takeoff-release:'+takeoff.id)
+  let release:Release|undefined
+  req.onsuccess=()=>{
+   if(!req.result)return
+   const lookup=meta.get(req.result.releaseId)
+   lookup.onsuccess=()=>{release=lookup.result}
+  }
   await committed(tx)
-  return req.result?.releaseId as string|undefined
+  if(!req.result)return undefined
+  if(!release||release.status!=='released'||release.jobId!==takeoff.jobId||
+     release.roof.id!==takeoff.measurementId||release.roof.revision!==takeoff.measurementRevision)
+   throw Error('The local sign-off does not match this takeoff.')
+  return release.id
  }finally{db.close()}
 }
