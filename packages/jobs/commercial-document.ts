@@ -19,9 +19,9 @@ function textBlocks(label:string,text:string):Block[]{
  while(remaining.length){let end=Math.min(remaining.length,650);const lines=remaining.slice(0,end).split('\n');if(lines.length>16)end=lines.slice(0,16).join('\n').length+1;if(end<remaining.length){const space=remaining.lastIndexOf(' ',end);if(space>400)end=space+1}parts.push(remaining.slice(0,end));remaining=remaining.slice(end)}
  return parts.map((part,i)=>({html:'<section><h3>'+esc(label+(i?' (continued)':''))+'</h3><p class="preserve">'+esc(part)+'</p></section>',weight:3+part.split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil(line.length/65)),0)}))
 }
-export function renderDraftDocument(quote:QuoteSnapshot,kind:'quote'|'invoice',background?:string):string{
+export function renderDraftDocument(quote:QuoteSnapshot,kind:'quote'|'invoice'|'plain-invoice',background?:string):string{
  if(kind==='invoice'&&(!background||!/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(background)||background.length>100000))throw Error('Import the original invoice template first.')
- const title=kind==='quote'?'QUOTE DRAFT':'INVOICE DRAFT'
+ const title=kind==='quote'?'QUOTE DRAFT':kind==='plain-invoice'?'INVOICE DRAFT · NO ARTWORK':'INVOICE DRAFT'
  const blocks:Block[]=[
  ...textBlocks('Quote reference',quote.number??quote.id),
  ...textBlocks('Business',quote.business.businessName),
@@ -38,7 +38,7 @@ export function renderDraftDocument(quote:QuoteSnapshot,kind:'quote'|'invoice',b
   blocks.push({html:'<section class="line"><p class="preserve">'+esc(l.description)+'</p><div class="amount"><span>'+esc(qty+' '+l.unit+' × '+money(l.unitRateCents))+'</span><strong>'+esc(money(l.amountCents))+'</strong></div></section>',weight:4+Math.ceil(l.description.length/65)})
  }
  blocks.push({html:'<section class="totals"><div class="amount"><span>Subtotal</span><strong>'+money(quote.estimate.subtotalCents)+'</strong></div><div class="amount"><span>GST</span><strong>'+money(quote.estimate.taxCents)+'</strong></div><div class="amount total"><span>Total (AUD)</span><strong>'+money(quote.estimate.totalCents)+'</strong></div></section>',weight:7})
- if(kind==='invoice')blocks.push(...textBlocks('Payment details',quote.business.paymentDetails),...textBlocks('Invoice terms',quote.business.invoiceTerms))
+ if(kind!=='quote')blocks.push(...textBlocks('Payment details',quote.business.paymentDetails),...textBlocks('Invoice terms',quote.business.invoiceTerms))
  for(const w of quote.estimate.warnings)blocks.push(...textBlocks('Review note',w))
  const pages:Block[][]=[[]];let count=0
  for(const block of blocks){if(count+block.weight>54&&pages.at(-1)!.length){pages.push([]);count=0}pages.at(-1)!.push(block);count+=block.weight}
