@@ -1,0 +1,28 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {releaseMeasurement,changes} from './measurement-release.ts'
+import {measureRoof} from './roof-model.ts'
+import type {RoofMeasurementRevision} from './roof-geometry.ts'
+const p={vertices:[{x:0,y:0},{x:3000,y:0},{x:0,y:4000}],pitchCentidegrees:4500,fallAzimuthCentidegrees:18000,anchorHeightMm:0}
+const roofTotals=measureRoof([p])
+const at='2026-12-18T12:00:00Z'
+const roof:RoofMeasurementRevision={...p,id:'r',jobId:'j',revision:1,createdAt:at,frame:'local-mm',status:'draft',source:'manual-field',planes:[p],roofTotals,measurement:roofTotals.measurements[0]!}
+const review={operator:'Fixture',evidence:'field book 7',reviewed:true,confirmed:true,check:'Compare diagonal',uncertaintyMm:2,toleranceMm:3}
+test('manual release locks its inputs and model, including on re-release',()=>{
+ const draft=structuredClone(roof)
+ const first=releaseMeasurement(draft,review,1,at)
+ assert.deepEqual(first,releaseMeasurement(roof,review,1,at))
+ assert.notEqual(first.id,releaseMeasurement(roof,review,2,at).id)
+ draft.planes![0]!.pitchCentidegrees=3000
+ assert.match(changes(first.roof,draft).join(),/4500 → 3000/)
+ assert.equal(first.model!.planes[0]![2]!.z,4000)
+ assert.throws(()=>releaseMeasurement(draft,review,2,at),/disagree/)
+})
+test('proposal, incomplete plane, self-intersection and incomplete review cannot release',()=>{
+ const sign=(r:RoofMeasurementRevision)=>releaseMeasurement(r,review,1,at)
+ assert.throws(()=>sign({...roof,proposalJson:'{}'}),/manual field/)
+ assert.throws(()=>sign({...roof,planes:[{...p,anchorHeightMm:undefined}]}),/anchor/)
+ assert.throws(()=>sign({...roof,planes:[{...p,vertices:[{x:0,y:0},{x:4,y:4},{x:4,y:0},{x:0,y:4}]}]}))
+ assert.throws(()=>releaseMeasurement(roof,{...review,confirmed:false},1,at),/job check/)
+ assert.throws(()=>releaseMeasurement(roof,{...review,toleranceMm:1},1,at),/exceeds/)
+})

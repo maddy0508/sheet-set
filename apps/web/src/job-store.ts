@@ -807,3 +807,33 @@ export async function listCommercialSummaries(){
   }]))
  }finally{db.close()}
 }
+
+import {releaseMeasurement} from '../../../packages/jobs/measurement-release.ts'
+import type {Release,Review} from '../../../packages/jobs/measurement-release.ts'
+export async function releases(jobId:string){
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction('syncMeta','readonly'),req=tx.objectStore('syncMeta').getAll()
+  await committed(tx)
+  return (req.result as Release[]).filter(r=>r.id.startsWith('release:')&&r.jobId===jobId).sort((a,b)=>b.revision-a.revision)
+ }finally{db.close()}
+}
+export async function signMeasurement(roof:RoofMeasurementRevision,review:Review,previous:number){
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['jobs','roofMeasurements','syncMeta'],'readwrite',{durability:'strict'}),done=committed(tx)
+  const job=tx.objectStore('jobs').get(roof.jobId),rows=tx.objectStore('roofMeasurements').getAll()
+  const meta=tx.objectStore('syncMeta'),history=meta.getAll()
+  let release:Release|undefined
+  history.onsuccess=()=>{
+   const latest=(rows.result as RoofMeasurementRevision[]).filter(r=>r.jobId===roof.jobId).sort((a,b)=>b.revision-a.revision)[0]
+   const count=history.result.filter(r=>r.id.startsWith('release:')&&r.jobId===roof.jobId).length
+   if(!job.result||latest?.id!==roof.id||count!==previous)return
+   release=releaseMeasurement(latest,review,previous+1,new Date().toISOString())
+   meta.add(release)
+  }
+  await done
+  if(!release)throw Error('Measurement or release changed. Reopen this job and review again.')
+  return release
+ }finally{db.close()}
+}

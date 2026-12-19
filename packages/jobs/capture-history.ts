@@ -12,7 +12,7 @@ export const captureKey=(h:CaptureHistory)=>h.kind+':'+h.jobId
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)
 const obj=(v:unknown):Record<string,unknown>=>{if(!v||typeof v!=='object'||Array.isArray(v))throw Error('Invalid capture record.');return v as Record<string,unknown>}
 const timestamp=(v:unknown)=>typeof v==='string'&&Number.isFinite(Date.parse(v))
-function canonical(v:unknown):string{
+export function canonical(v:unknown):string{
  if(v===null||typeof v!=='object')return JSON.stringify(v)
  if(Array.isArray(v))return '['+v.map(canonical).join(',')+']'
  const o=v as Record<string,unknown>

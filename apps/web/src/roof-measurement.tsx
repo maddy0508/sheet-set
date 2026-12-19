@@ -1,3 +1,4 @@
+import {MeasurementRelease} from './measurement-release'
 import {GeometryReview} from './geometry-review'
 import {PitchConverter} from './pitch-converter'
 import {useEffect,useState,useRef} from 'react'
@@ -104,6 +105,7 @@ export function RoofMeasurement({jobId,onDirty,runRoofAi}:{jobId:string;onDirty:
    </fieldset>
    <p className="muted">Not for manufacture. Use Sync jobs in a connected workspace to transfer saved geometry. Automatic draft edge classification and stock layout require complete 3D geometry.</p>
   </>}
+  {latest&&<MeasurementRelease key={latest.id} roof={latest} dirty={dirty||busy||freshness!=='current'}/>}
   <AutomaticTakeoff jobId={jobId} measurement={latest} geometryDirty={dirty||busy||freshness!=='current'}/>
   <DraftTakeoff/>
  </section>
