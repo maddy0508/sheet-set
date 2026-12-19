@@ -45,5 +45,25 @@ export function evaluatePair(sites:Site[],baseline:Run,candidate:Run){
     (before.status==='missed'&&after.status==='wrong-building'))regressions.push(id)
   return {id,condition,width,height,baseline:before,candidate:after}
  })
- return {baseline:baseline.model,candidate:candidate.model,rows,regressions}
+ function metrics(key:'baseline'|'candidate'){
+  const results=rows.map(r=>r[key])
+  const count=(status:string)=>results.filter(r=>r.status===status).length
+  const correct=count('correct-building'),wrong=count('wrong-building'),missed=count('missed')
+  const expected=correct+wrong+missed,abstained=count('correct-abstention'),unsafe=count('false-positive')
+  const overlap=results.filter(r=>r.status==='correct-building').reduce((sum,r)=>sum+r.iou!,0)
+  return {expected,correct,wrong,missed,selectionAccuracy:expected?correct/expected:null,
+   expectedAbstentions:abstained+unsafe,correctAbstentions:abstained,unsafe,
+   outlineCases:correct,meanIoUOnCorrectBuilding:correct?overlap/correct:null}
+ }
+ return {baseline:baseline.model,candidate:candidate.model,metrics:{baseline:metrics('baseline'),candidate:metrics('candidate')},rows,regressions}
+}
+
+// Fixture-only selector. A single unambiguous anchor is required even at high confidence.
+export function selectFixture(id:string,anchor:number,candidates:(Mask&{confidence:number;occluded?:boolean;clipped?:boolean})[]):Prediction{
+ if(!Number.isSafeInteger(anchor)||anchor<0)throw Error('Invalid anchor.')
+ const matches=candidates.filter(c=>c.pixels.includes(anchor))
+ if(matches.length!==1)return {id,reason:matches.length?'ambiguous targets':'anchor outside candidates'}
+ const match=matches[0]!
+ if(match.occluded||match.clipped)return {id,reason:match.occluded?'occluded':'crop boundary'}
+ return {id,building:match.building,pixels:match.pixels}
 }

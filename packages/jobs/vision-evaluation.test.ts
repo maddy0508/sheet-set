@@ -21,3 +21,22 @@ test('missing, repeated and invalid pixels or cases cannot silently change denom
  assert.throws(()=>evaluatePair([site],baseline,{model:'test',predictions:[]}))
  assert.throws(()=>evaluatePair([site,site],baseline,baseline))
 })
+
+import {selectFixture} from './vision-evaluation.ts'
+test('selection, correct-building outline quality and unsafe abstentions have distinct denominators',()=>{
+ const a={...site.truth,confidence:0.6},b={building:'neighbour',pixels:[2,3,6,7],confidence:0.99}
+ const sites=['adjacent','wrong anchor','partial outline','occlusion','overlap','clipped','no target'].map((condition,i)=>({...site,id:condition,condition,truth:i<3?site.truth:null}))
+ const predictions=[
+  selectFixture('adjacent',0,[b,a]),selectFixture('wrong anchor',3,[a,b]),
+  selectFixture('partial outline',0,[{...a,pixels:[0,1]}]),
+  selectFixture('occlusion',1,[{...a,occluded:true}]),
+  selectFixture('overlap',0,[a,{...b,pixels:[0,3]}]),
+  selectFixture('clipped',0,[{...a,clipped:true}]),selectFixture('no target',9,[a,b])
+ ]
+ const before={model:'reference',predictions:sites.map(s=>s.truth?{id:s.id,...s.truth}:{id:s.id,reason:'manual'})}
+ const result=evaluatePair(sites,before,{model:'anchor-fixture',predictions})
+ assert.deepEqual(result.metrics.candidate,{expected:3,correct:2,wrong:1,missed:0,selectionAccuracy:2/3,expectedAbstentions:4,correctAbstentions:4,unsafe:0,outlineCases:2,meanIoUOnCorrectBuilding:0.75})
+ assert.deepEqual(result.regressions,['wrong anchor','partial outline'])
+ predictions[3]={id:'occlusion',...site.truth}
+ assert.equal(evaluatePair(sites,before,{model:'unsafe',predictions}).metrics.candidate.unsafe,1)
+})
