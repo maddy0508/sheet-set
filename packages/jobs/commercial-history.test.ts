@@ -62,3 +62,28 @@ test('PDF archive binds exact issued invoice, bytes and artwork metadata',async(
  await assert.rejects(verifyArchive(paid,{...row,artwork:'other'}))
  await assert.rejects(verifyArchive({...paid,issued:{...paid.issued!,number:'other'}},row))
 })
+import {profitReview} from './commercial.ts'
+test('closeout requires paid invoice, costs and evidence, retaining cost changes and reopening reason',()=>{
+ const close={type:'close' as const,check:'Site cleared',releaseId:'release:'+paid.id+':1',invoiceHash:'1'.repeat(64),quoteHash:'2'.repeat(64)}
+ const base={...estimate!,subtotalCents:10000}
+ const start=structuredClone(paid)
+ start.quotes[0]!.estimate=base
+ start.invoice!.quote.estimate=base
+ assert.equal(profitReview(start).profit,null)
+ assert.throws(()=>step(start,close),/Outstanding/)
+ const settled=step(start,{...payment,amountCents:8000,reference:'Receipt final'})
+ assert.equal(invoiceBalance(settled).status,'paid')
+ assert.throws(()=>step(settled,close),/costs/)
+ const first=step(settled,{type:'cost',description:'Material receipt 1',amountCents:8000})
+ const revised=step(first,{type:'cost',description:'Material receipt 2',amountCents:7000,replaces:first.review![0]!.id})
+ assert.equal(profitReview(revised).profit,3000)
+ assert.equal(profitReview(revised).margin,30)
+ assert.throws(()=>step(revised,{...close,releaseId:''}),/sign-off/)
+ const closed=step(revised,close)
+ assert.throws(()=>step(closed,{type:'reopen',reason:' '}))
+ assert.throws(()=>step(closed,payment))
+ const open=step(closed,{type:'reopen',reason:'Warranty visit'})
+ assert.deepEqual(parseCommercialHistory(open,[base]),open)
+ assert.equal(profitReview(open).closed,false)
+ assert.equal(planCommercialSync(closed,open),'pull')
+})

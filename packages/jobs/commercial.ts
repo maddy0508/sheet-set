@@ -5,8 +5,10 @@ export type QuoteSnapshot={number?:string;id:string;revision:number;createdAt:st
 export type Acceptance={quoteId:string;reference:string;recordedAt:string}
 export type InvoiceDraft={id:string;quoteId:string;createdAt:string;quote:QuoteSnapshot}
 export type Payment={reversalOf?:string;reason?:string;id:string;amountCents:number;reference:string;receivedDate:string;recordedAt:string}
-export type CommercialState={id:string;revision:number;quotes:QuoteSnapshot[];acceptance?:Acceptance;invoice?:InvoiceDraft;issued?:{number:string;recordedAt:string};payments:Payment[]}
-export type CommercialCommand={type:'quote';number?:string;estimateId:string;scope:string;reviewed:boolean}|{type:'accept';quoteId:string;reference:string}|{type:'invoice'}|{type:'record-issued';number:string}|{type:'reverse';paymentId:string;reason:string}|{type:'payment';amountCents:number;reference:string;receivedDate:string}
+export type ReviewAction={type:'cost';description:string;amountCents:number;replaces?:string}|{type:'close';releaseId:string;quoteHash:string;invoiceHash:string;check:string}|{type:'reopen';reason:string}
+export type ReviewEntry=ReviewAction&{id:string;at:string;paymentCount:number}
+export type CommercialState={review?:ReviewEntry[];id:string;revision:number;quotes:QuoteSnapshot[];acceptance?:Acceptance;invoice?:InvoiceDraft;issued?:{number:string;recordedAt:string};payments:Payment[]}
+export type CommercialCommand=ReviewAction|{type:'quote';number?:string;estimateId:string;scope:string;reviewed:boolean}|{type:'accept';quoteId:string;reference:string}|{type:'invoice'}|{type:'record-issued';number:string}|{type:'reverse';paymentId:string;reason:string}|{type:'payment';amountCents:number;reference:string;receivedDate:string}
 export const emptyCommercial=(jobId:string):CommercialState=>({id:jobId,revision:0,quotes:[],payments:[]})
 function required(value:string,max:number,label:string){if(typeof value!=='string'||!value.trim()||value.trim().length>max)throw Error(label+' is required (maximum '+max+' characters).');return value.trim()}
 function date(value:string){if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value)throw Error('Enter a valid received date.');return value}
@@ -16,10 +18,56 @@ export function invoiceBalance(state:CommercialState){
  const paidCents=state.payments.reduce((s,p)=>s+p.amountCents,0),balanceCents=total-paidCents
  return {paidCents,balanceCents,status:!state.issued?'not-issued':balanceCents===0?'paid':paidCents?'part-paid':'unpaid'}
 }
+export function profitReview(state:CommercialState){
+ const items=new Map<string,ReviewEntry&{type:'cost'}>()
+ for(const event of state.review??[])if(event.type==='cost'){
+  if(event.replaces)items.delete(event.replaces)
+  items.set(event.id,event)
+ }
+ const revenue=state.issued?state.invoice!.quote.estimate.subtotalCents:null
+ const costs=items.size?[...items.values()].reduce((sum,item)=>sum+item.amountCents,0):null
+ if(costs!==null&&!Number.isSafeInteger(costs))throw Error('Cost total exceeds safe cents.')
+ const profit=costs!==null&&revenue!=null?revenue-costs:null
+ return {items:[...items.values()],revenue,costs,profit,margin:profit!==null&&revenue?100*profit/revenue:null,closed:state.review?.at(-1)?.type==='close'}
+}
+export function closeBlockers(state:CommercialState,release:boolean,quote:boolean,invoice:boolean){
+ const problems:string[]=[]
+ if(!state.issued)problems.push('Record the external invoice.')
+ if(invoiceBalance(state).balanceCents)problems.push('Outstanding invoice balance.')
+ if(!release)problems.push('Current measurement sign-off must match the invoiced takeoff.')
+ if(!quote)problems.push('Archive the accepted quote PDF.')
+ if(!invoice)problems.push('Archive the invoice record PDF.')
+ if(profitReview(state).costs===null)problems.push('Enter itemised costs.')
+ return problems
+}
 export function applyCommercial(state:CommercialState,command:CommercialCommand,input:{id:string;at:string;context:CommercialContext}):CommercialState{
  const {id,at,context}=input
  const next={...state,revision:state.revision+1}
+ const summary=profitReview(state)
+ if(summary.closed&&command.type!=='reopen')throw Error('Reopen the closed job with a reason first.')
+ function append(action:ReviewAction){
+  if(!state.issued)throw Error('Record an invoice before reviewing costs.')
+  const result={...next,review:[...(state.review??[]),{...action,id,at,paymentCount:state.payments.length}]}
+  profitReview(result)
+  return result
+ }
  switch(command.type){
+ case 'cost':{
+  const {description,amountCents,replaces}=command
+  if(replaces&&!summary.items.some(item=>item.id===replaces))throw Error('Cost has already been revised.')
+  if(!Number.isSafeInteger(amountCents)||amountCents<0)throw Error('Enter a non-negative cost in cents.')
+  return append({type:'cost',description:required(description,240,'Cost description and source'),amountCents,...(replaces?{replaces}:{})})
+ }
+ case 'close':{
+  const {releaseId,quoteHash,invoiceHash,check}=command
+  const problems=closeBlockers(state,releaseId.startsWith('release:'+state.id+':'),/^[a-f0-9]{64}$/.test(quoteHash),/^[a-f0-9]{64}$/.test(invoiceHash))
+  if(problems.length)throw Error(problems.join(' '))
+  return append({type:'close',releaseId,quoteHash,invoiceHash,check:required(check,240,'Completion check')})
+ }
+ case 'reopen':
+  if(!summary.closed)throw Error('Job is already open.')
+  return append({type:'reopen',reason:required(command.reason,240,'Reopen reason')})
+
  case 'quote':{
   if(state.acceptance)throw Error('An accepted quote exists. Variations are not supported in this version.')
   const estimate=context.estimate

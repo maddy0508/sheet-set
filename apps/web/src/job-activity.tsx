@@ -25,6 +25,7 @@ async function timeline(record:JobRecord){
  if(ledger.acceptance)add('acceptance',ledger.acceptance.recordedAt,'Acceptance recorded',ledger.acceptance)
  if(ledger.invoice)add(ledger.invoice.id,ledger.invoice.createdAt,'Invoice drafted',ledger.invoice)
  if(ledger.issued)add('issued',ledger.issued.recordedAt,'External issue recorded · '+ledger.issued.number,ledger.issued)
+ for(const item of ledger.review??[])add(item.id,item.at,item.type==='cost'?'Cost · '+item.description:item.type==='close'?'Closed · '+item.check:'Reopened · '+item.reason,item)
  for(const item of ledger.payments)add(item.id,item.recordedAt,(item.reversalOf?'Receipt reversed · ':'Payment recorded · ')+money.format(item.amountCents/100),item)
  return events.sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))
 }

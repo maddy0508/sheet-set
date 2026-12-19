@@ -9,7 +9,7 @@ import { prepareJob, prepareJobUpdate, duplicateCandidates } from '../../../pack
 import type { JobErrors, JobInput, JobRecord, JobStatus } from '../../../packages/jobs/jobs'
 import {isUnacknowledged} from '../../../packages/jobs/sync.ts'
 import { listJobs, saveJob, readDraft, writeDraft, updateJob, readOutbox } from './job-store'
-import {CommercialActions,OpenCommercial} from './commercial-actions'
+import {CommercialActions,OpenCommercial,JobChanged} from './commercial-actions'
 import {JobActivity} from './job-activity'
 import {ConflictReview} from './conflict-review'
 import { Settings } from './settings'
@@ -259,7 +259,7 @@ function App({connected}:{connected?:ConnectedControls}) {
               </dl>
             </div>
             <div className="panel detail"><button onClick={()=>{if(measurementDirty&&!window.confirm('Discard unsaved measurement changes?'))return;setMapJobId(screen.record.job.id);setScreen({name:'maps'})}}>Locate property on map</button></div>
-            <OpenCommercial.Provider value={!!screen.commercial}><RoofMeasurement key={screen.record.job.id} jobId={screen.record.job.id} onDirty={setMeasurementDirty} runRoofAi={connected?.runRoofAi} /></OpenCommercial.Provider>
+            <JobChanged.Provider value={record=>jobSaved(record,false)}><OpenCommercial.Provider value={!!screen.commercial}><RoofMeasurement key={screen.record.job.id} jobId={screen.record.job.id} onDirty={setMeasurementDirty} runRoofAi={connected?.runRoofAi} /></OpenCommercial.Provider></JobChanged.Provider>
             <JobEditor key={screen.record.job.id + ':' + (screen.record.job.revision ?? 0)} record={screen.record} rows={rows} onSaved={record => jobSaved(record, false)} />
             <JobActivity key={'timeline:'+screen.record.job.id+":"+(screen.record.job.revision??0)} record={screen.record}/>
           </>

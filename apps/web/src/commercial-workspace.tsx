@@ -1,5 +1,6 @@
+import {ProfitReview} from './profit-review'
 import {PdfArchive} from './pdf-archive'
-import {OpenCommercial} from './commercial-actions'
+import {JobChanged,OpenCommercial} from './commercial-actions'
 import {useContext,useEffect,useRef,useState} from 'react'
 import {invoiceBalance} from '../../../packages/jobs/commercial.ts'
 import type {CommercialState,CommercialCommand,QuoteSnapshot} from '../../../packages/jobs/commercial.ts'
@@ -13,6 +14,7 @@ function Snapshot({quote}:{quote:QuoteSnapshot}){
 }
 export function CommercialWorkspace({jobId,estimate,blocked}:{jobId:string;estimate?:EstimateRevision;blocked:boolean}){
  const [state,setState]=useState<CommercialState|null>(null),[scope,setScope]=useState(''),[reviewed,setReviewed]=useState(false),[acceptance,setAcceptance]=useState(''),[invoiceNumber,setInvoiceNumber]=useState(''),[amount,setAmount]=useState(''),[reference,setReference]=useState(''),[received,setReceived]=useState(''),[message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false)
+ const onJob=useContext(JobChanged)
  const openOnEntry=useContext(OpenCommercial)
  const panel=useRef<HTMLDetailsElement>(null)
  const running=useRef(false)
@@ -33,7 +35,7 @@ export function CommercialWorkspace({jobId,estimate,blocked}:{jobId:string;estim
  async function run(command:CommercialCommand,success:string){
   if(!state||running.current)return
   running.current=true;setBusy(true);setError('');setMessage('')
-  try{const next=await updateCommercial(jobId,state.revision,command);setState(next);setReason('');setMessage(success);if(command.type==='quote'){setReviewed(false);setQuoteNumber('')};if(command.type==='payment'){setAmount('');setReference('');setReceived('')}}catch(e){setError(e instanceof Error?e.message:'Could not save commercial record.')}finally{running.current=false;setBusy(false)}
+  try{const next=await updateCommercial(jobId,state.revision,command,onJob);setState(next);setReason('');setMessage(success);if(command.type==='quote'){setReviewed(false);setQuoteNumber('')};if(command.type==='payment'){setAmount('');setReference('');setReceived('')}}catch(e){setError(e instanceof Error?e.message:'Could not save commercial record.')}finally{running.current=false;setBusy(false)}
  }
  function pay(){
   try{const cents=parseRate(amount);if(cents===null)throw Error('Enter payment amount.');void run({type:'payment',amountCents:cents,reference,receivedDate:received},'Payment recorded')}catch(e){setError(e instanceof Error?e.message:'Invalid payment.')}
@@ -53,5 +55,6 @@ export function CommercialWorkspace({jobId,estimate,blocked}:{jobId:string;estim
  {p.reversalOf?<p>Reverses {state.payments.find(v=>v.id===p.reversalOf)?.reference} · {p.reason} · {p.recordedAt}</p>:
  state.payments.some(v=>v.reversalOf===p.id)?' · Reversed':
  <button type="button" disabled={!reason.trim()} onClick={()=>{if(window.confirm('Reverse '+money(p.amountCents)+' on '+state.issued!.number+' for '+p.reference+'?'))void run({type:'reverse',paymentId:p.id,reason},'Receipt reversed')}}>Reverse receipt {p.reference}</button>}</li>)}</ul></>}</>}</>}
+ <ProfitReview key={state.revision} state={state} run={run}/>
  </fieldset>}{message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}</details>
 }

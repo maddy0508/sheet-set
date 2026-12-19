@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto'
 import {disposableDatabase,trialOrigin} from './database.mjs'
 
 test('two independent browser sessions use real PostgreSQL RPCs, recover conflict, retry ledger and restore',async({browser},info)=>{
- test.setTimeout(150000)
+ test.setTimeout(180000)
  const db=await disposableDatabase()
  const contexts:BrowserContext[]=[]
  const pageReads:{device:string;after:string;rows:any[]}[]=[]
@@ -224,6 +224,46 @@ test('two independent browser sessions use real PostgreSQL RPCs, recover conflic
   await expect(b.p.getByText('Offline — reconnect to sign in. Saved device records are retained.',{exact:true})).toBeVisible()
   await expect(button(b.p,'Sign in')).toBeDisabled()
   await b.ctx.setOffline(false);await signIn(b.p,false);await ledger(b.p);await expect(b.p.getByText('$1,046.35',{exact:true})).toBeVisible()
+  const costing=async(page:Page)=>page.getByText('Job costing and closeout',{exact:true}).click()
+  await costing(p)
+  await button(p,'Check and close job').click()
+  await expect(p.getByText('Outstanding invoice balance.')).toBeVisible()
+  await expect(p.getByText('Enter itemised costs.')).toBeVisible()
+  await p.getByLabel('Payment received ($)',{exact:true}).fill('1046.35')
+  await p.getByLabel('Payment reference',{exact:true}).fill('Final settlement')
+  await p.getByLabel('Received date',{exact:true}).fill('2026-12-19')
+  await button(p,'Record payment').click()
+  await expect(p.getByText('paid',{exact:true})).toBeVisible()
+  for(const [description,amount] of [['Sheets receipt 1','700'],['Labour timesheet 2','200']]){
+   await costing(p)
+   await p.getByLabel('Cost description and source').fill(description)
+   await p.getByLabel('Cost excluding GST ($)').fill(amount)
+   await button(p,'Add cost').click()
+   await expect(p.getByLabel('Cost description and source')).toBeHidden()
+  }
+  await costing(p)
+  await expect(p.getByText('$346.35',{exact:true})).toBeVisible()
+  await expect(p.getByText((34635/124635*100).toFixed(2)+'%',{exact:true})).toBeVisible()
+  await p.getByLabel('Completed site checks').fill('Synthetic final inspection')
+  p.once('dialog',d=>d.accept())
+  await button(p,'Check and close job').click()
+  await expect(p.getByText('Job closed',{exact:true})).toBeVisible()
+  await sync(p);await sync(b.p);await ledger(b.p)
+  await costing(b.p)
+  await expect(b.p.getByText(/Closed · Synthetic final inspection/)).toBeVisible()
+  await expect(missing(b.p)).toBeVisible()
+  await ledger(p);await costing(p)
+  await expect(button(p,'Reopen job')).toBeDisabled()
+  await p.getByLabel('Reopen reason').fill('Synthetic warranty visit')
+  await button(p,'Reopen job').click()
+  await expect(p.getByText('Job reopened',{exact:true})).toBeVisible()
+  await sync(p);await sync(b.p)
+  commercial=await db.rpc('read_commercial_histories')
+  expect(commercial[0].review.map((e:any)=>e.type)).toEqual(['cost','cost','close','reopen'])
+  expect(commercial[0].payments.reduce((sum:number,r:any)=>sum+r.amountCents,0)).toBe(124635)
+  expect(commercial[0].acceptance).toEqual(accepted)
+  expect(commercial[0].quotes).toEqual([quote])
+  expect(await rows(b.p,'commercial')).toEqual(commercial)
   async function restoreDevice(source:Page,label:string){
    await dashboard(source);await button(source,'Settings').click()
    const pass='synthetic-backup-password'
@@ -239,7 +279,7 @@ test('two independent browser sessions use real PostgreSQL RPCs, recover conflic
    await c.p.getByLabel('Restore backup file').setInputFiles({name:'trial.ssbackup',mimeType:'application/json',buffer:contents})
    await c.p.getByLabel('Backup passphrase (12+ characters)',{exact:true}).fill(pass);c.p.once('dialog',d=>d.accept());await button(c.p,'Restore encrypted backup').click()
    await expect(c.p.getByRole('heading',{name:'Operator sign-in'})).toBeVisible({timeout:15000})
-   await signIn(c.p,false);await ledger(c.p);await expect(c.p.getByText('$1,046.35',{exact:true})).toBeVisible()
+   await signIn(c.p,false);await ledger(c.p);await expect(c.p.getByText('paid',{exact:true})).toBeVisible()
    expect(await evidenceHash(c.p)).toBe(hash)
    for(const store of ['customers','properties','jobs','propertyLocations','roofMeasurements','takeoffs','estimates','commercial','settings','materialProfiles','syncConflicts']){
     expect(await rows(c.p,store)).toEqual(await rows(source,store))
@@ -270,6 +310,8 @@ test('two independent browser sessions use real PostgreSQL RPCs, recover conflic
    expect(summary).toContain('Takeoff 1 · '+takeoff.id)
    expect(summary).toContain('14 sheets · 99708 mm stock')
   }
+  await costing(signedRestore)
+  await expect(signedRestore.getByText(/Reopened · Synthetic warranty visit/)).toBeVisible()
   await signedRestore.getByText('Measurement release',{exact:true}).click()
   await expect(signedRestore.getByText('Released r1 · measurement r1 · Operator A')).toBeVisible()
   console.log('Exact draft and quote synced without local sign-off. Encrypted A and B restores preserved their respective release links.')

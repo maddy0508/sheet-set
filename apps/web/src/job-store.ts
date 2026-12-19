@@ -1,3 +1,5 @@
+import {prepareJobUpdate} from '../../../packages/jobs/jobs.ts'
+import {archiveId} from '../../../packages/jobs/document-archive.ts'
 import {backupStores,emptyBackup,assertRestoreTarget,sealBackup,openBackup} from '../../../packages/jobs/backup.ts'
 import type {BackupData} from '../../../packages/jobs/backup.ts'
 import {describeEvidence,evidenceEqual} from '../../../packages/jobs/image-evidence-sync.ts'
@@ -138,13 +140,18 @@ export async function writeDraft(input: JobInput | null): Promise<void> {
 export async function updateJob(mutation: UpdateJobMutation): Promise<void> {
   const database = await openDatabase()
   try {
-    const transaction = database.transaction([...jobStores, 'outbox'], 'readwrite', { durability: 'strict' })
+    const transaction = database.transaction([...jobStores, 'outbox','commercial'], 'readwrite', { durability: 'strict' })
     const completion = committed(transaction)
     const jobs = transaction.objectStore('jobs')
+    const ledger=transaction.objectStore('commercial').get(mutation.job.id)
+    let blocked=false
     const request = jobs.get(mutation.job.id)
     let conflict = false
     request.onsuccess = () => {
       const existing = request.result as Job | undefined
+      if(ledger.result?.invoice&&existing?.status!==mutation.job.status&&(mutation.job.status==='completed'||existing?.status==='completed'&&mutation.job.status!=='archived'||ledger.result.review?.at(-1)?.type==='close'&&mutation.job.status!=='archived')){
+       blocked=true;transaction.abort();return
+      }
       if (!existing || (existing.revision ?? 0) !== mutation.expectedRevision ||
           existing.customerId !== mutation.customer.id || existing.propertyId !== mutation.property.id) {
         conflict = true
@@ -159,6 +166,7 @@ export async function updateJob(mutation: UpdateJobMutation): Promise<void> {
     try {
       await completion
     } catch (error) {
+      if(blocked)throw Error('Use Job costing and closeout to complete or reopen this invoiced job.')
       if (conflict) throw new Error('This job has changed. Reload before editing again.')
       throw error
     }
@@ -431,10 +439,12 @@ export async function readCommercial(jobId:string):Promise<CommercialState>{
  const db=await openDatabase()
  try{const tx=db.transaction('commercial','readonly'),req=tx.objectStore('commercial').get(jobId);await committed(tx);return req.result??emptyCommercial(jobId)}finally{db.close()}
 }
-export async function updateCommercial(jobId:string,expectedRevision:number,command:CommercialCommand):Promise<CommercialState>{
+export async function updateCommercial(jobId:string,expectedRevision:number,command:CommercialCommand,onJob?:(record:JobRecord)=>void):Promise<CommercialState>{
  const db=await openDatabase()
  try{
-  const tx=db.transaction([...jobStores,'settings','roofMeasurements','takeoffs','materialProfiles','estimates','commercial'],'readwrite',{durability:'strict'}),completion=committed(tx)
+  const tx=db.transaction([...jobStores,'settings','roofMeasurements','takeoffs','materialProfiles','estimates','commercial','syncMeta','outbox'],'readwrite',{durability:'strict'}),completion=committed(tx)
+  let changed:JobRecord|undefined
+  const meta=command.type==='close'?tx.objectStore('syncMeta').getAll():undefined
   const jobs=tx.objectStore('jobs').getAll(),customers=tx.objectStore('customers').getAll(),properties=tx.objectStore('properties').getAll(),business=tx.objectStore('settings').get('business'),roofs=tx.objectStore('roofMeasurements').getAll(),takeoffs=tx.objectStore('takeoffs').getAll(),profiles=tx.objectStore('materialProfiles').getAll(),estimates=tx.objectStore('estimates').getAll(),commercial=tx.objectStore('commercial'),all=commercial.getAll()
   let result:CommercialState|undefined,reason='Commercial records changed. Reopen the job.'
   all.onsuccess=()=>{
@@ -453,11 +463,28 @@ export async function updateCommercial(jobId:string,expectedRevision:number,comm
     if(command.type==='record-issued'&&rows.some(r=>r.issued?.number.toLowerCase()===command.number.trim().toLowerCase()))throw Error('Invoice number already recorded on a job.')
     result=applyCommercial(state,command,{id:crypto.randomUUID(),at:new Date().toISOString(),context:{estimate:latest,customerName:customer.name,address:property.address,business:business.result?.details??blankBusinessSettings().details,sourceCurrent}})
     if(command.type==='payment'&&rows.some(r=>r.id!==jobId&&r.payments.some(p=>p.reference.toLowerCase()===command.reference.trim().toLowerCase())))throw Error('Receipt reference belongs to another invoice. Check allocation before posting.')
+    if(command.type==='close'||command.type==='reopen'){
+     if(job.status==='archived'&&command.type==='close')throw Error('Restore the archived job before closing.')
+     if(command.type==='close'){
+      const q=state.invoice!.quote,records=new Map(meta!.result.map(r=>[r.id,r]))
+      const link=records.get('takeoff-release:'+q.estimate.takeoffId)
+      if(!roof||roof.id!==q.estimate.measurementId||link?.releaseId!==command.releaseId||records.get(command.releaseId)?.roof?.id!==roof.id||
+       records.get(archiveId('quote',q.id))?.sha256!==command.quoteHash||records.get(archiveId('invoice',q.id))?.sha256!==command.invoiceHash)
+       throw Error('Closeout evidence changed. Check the signed measurement and archived documents again.')
+     }
+     const update=prepareJobUpdate({job,customer,property},{customerName:customer.name,address:property.address,notes:job.notes},command.type==='close'?'completed':'active',crypto.randomUUID(),new Date().toISOString())
+     if(!update.ok)throw Error('Job details are incomplete.')
+     const mutation=update.mutation
+     tx.objectStore('jobs').put(mutation.job)
+     tx.objectStore('outbox').add({id:mutation.id,state:'pending',mutation})
+     changed=mutation
+    }
     commercial.put(result)
    }catch(e){reason=e instanceof Error?e.message:reason;tx.abort()}
   }
   try{await completion}catch{throw Error(reason)}
   if(!result)throw Error('Commercial record was not saved.')
+  if(changed)onJob?.(changed)
   return result
  }finally{db.close()}
 }

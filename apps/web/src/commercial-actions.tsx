@@ -2,6 +2,7 @@ import {createContext} from 'react'
 import type {JobRecord} from '../../../packages/jobs/jobs.ts'
 import type {listCommercialSummaries} from './job-store'
 
+export const JobChanged=createContext<(record:JobRecord)=>void>(()=>{})
 export const OpenCommercial=createContext(false)
 const currency=new Intl.NumberFormat('en-AU',{style:'currency',currency:'AUD'})
 

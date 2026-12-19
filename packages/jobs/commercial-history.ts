@@ -14,7 +14,8 @@ export const commercialEqual=(a:CommercialState|null,b:CommercialState|null)=>ca
 export function parseCommercialEnvelope(raw:unknown):CommercialState{
  const s=JSON.parse(JSON.stringify(raw)) as CommercialState
  if(!s||!uuid(s.id)||!Number.isSafeInteger(s.revision)||s.revision<1||!Array.isArray(s.quotes)||!s.quotes.length||s.quotes.length>100||!Array.isArray(s.payments)||s.payments.length>1000||new TextEncoder().encode(JSON.stringify(s)).length>900000)throw Error('Invalid commercial history envelope.')
- if(s.revision!==s.quotes.length+s.payments.length+Number(!!s.acceptance)+Number(!!s.invoice)+Number(!!s.issued))throw Error('Invalid commercial revision.')
+ if(s.review!==undefined&&(!Array.isArray(s.review)||!s.review.length||s.review.length>1000))throw Error('Invalid review history.')
+ if(s.revision!==(s.review?.length??0)+s.quotes.length+s.payments.length+Number(!!s.acceptance)+Number(!!s.invoice)+Number(!!s.issued))throw Error('Invalid commercial revision.')
  return s
 }
 // Reconstruct through the same domain state machine, preserving historical customer,
@@ -39,12 +40,24 @@ export function parseCommercialHistory(raw:unknown,estimates:readonly EstimateRe
  if(s.acceptance)step({type:'accept',quoteId:s.acceptance.quoteId,reference:s.acceptance.reference},latest.id,s.acceptance.recordedAt)
  if(s.invoice)step({type:'invoice'},s.invoice.id,s.invoice.createdAt,true)
  if(s.issued)step({type:'record-issued',number:s.issued.number},latest.id,s.issued.recordedAt)
- for(const p of s.payments)step(p.reversalOf?{type:'reverse',paymentId:p.reversalOf,reason:p.reason!}:{type:'payment',amountCents:p.amountCents,reference:p.reference,receivedDate:p.receivedDate},p.id,p.recordedAt,true)
+ let cursor=0
+ const review=s.review??[]
+ for(let i=0;i<=s.payments.length;i++){
+  while(cursor<review.length&&review[cursor]!.paymentCount===i){
+   const entry=review[cursor++]!
+   if(!['cost','close','reopen'].includes(entry.type))throw Error('Invalid review action.')
+   step(entry,entry.id,entry.at,true)
+  }
+  const p=s.payments[i]
+  if(p)step(p.reversalOf?{type:'reverse',paymentId:p.reversalOf,reason:p.reason!}:{type:'payment',amountCents:p.amountCents,reference:p.reference,receivedDate:p.receivedDate},p.id,p.recordedAt,true)
+ }
  if(!commercialEqual(state,s))throw Error('Commercial record is inconsistent with its history.')
  return s
 }
 function prefix(a:CommercialState,b:CommercialState){
  if(a.id!==b.id||a.revision>b.revision||a.quotes.length>b.quotes.length||a.payments.length>b.payments.length)return false
+ if(a.review?.some((event,i)=>canonical(event)!==canonical(b.review?.[i])))return false
+ if(b.review?.slice(a.review?.length??0).some(event=>event.paymentCount<a.payments.length))return false
  if(a.quotes.some((q,i)=>canonical(q)!==canonical(b.quotes[i]))||a.payments.some((p,i)=>canonical(p)!==canonical(b.payments[i])))return false
  return (['acceptance','invoice','issued'] as const).every(k=>a[k]===undefined||canonical(a[k])===canonical(b[k]))
 }
