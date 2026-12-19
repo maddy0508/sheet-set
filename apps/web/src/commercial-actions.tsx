@@ -3,7 +3,7 @@ import type {JobRecord} from '../../../packages/jobs/jobs.ts'
 import type {listCommercialSummaries} from './job-store'
 
 export const JobChanged=createContext<(record:JobRecord)=>void>(()=>{})
-export const OpenCommercial=createContext(false)
+export const OpenCommercial=createContext<boolean|{kind:'quote'|'invoice';reference:string}>(false)
 const currency=new Intl.NumberFormat('en-AU',{style:'currency',currency:'AUD'})
 
 export function CommercialActions({rows,summaries,onOpen}:{

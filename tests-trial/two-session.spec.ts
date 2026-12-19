@@ -315,6 +315,41 @@ test('two independent browser sessions use real PostgreSQL RPCs, recover conflic
   await signedRestore.getByText('Measurement release',{exact:true}).click()
   await expect(signedRestore.getByText('Released r1 · measurement r1 · Operator A')).toBeVisible()
   console.log('Exact draft and quote synced without local sign-off. Encrypted A and B restores preserved their respective release links.')
+  // Change only the isolated restored device. An archived PDF must not render from live settings.
+  await signedRestore.setViewportSize({width:390,height:844})
+  await dashboard(signedRestore);await button(signedRestore,'Settings').click()
+  await signedRestore.getByLabel('Business name',{exact:true}).fill('Changed after issue')
+  await button(signedRestore,'Save settings').click()
+  await expect(signedRestore.getByText(/Settings saved on this device/)).toBeVisible()
+  await signedRestore.getByLabel('Edit material profile').selectOption({label:'Fixture profile'})
+  await signedRestore.getByLabel('Sheet rate ($/m)').fill('19.95')
+  await button(signedRestore,'Save material profile').click()
+  await expect(signedRestore.getByText('Material profile saved',{exact:true})).toBeVisible()
+  // Simulate unavailable/replaced artwork without bypassing the original-artwork import gate.
+  await signedRestore.evaluate(async()=>{
+   const db=await new Promise<IDBDatabase>(resolve=>{const r=indexedDB.open('sheet-set');r.onsuccess=()=>resolve(r.result)})
+   const tx=db.transaction('settings','readwrite')
+   tx.objectStore('settings').put({id:'invoice-template',blob:new Blob(['untrusted replacement'])})
+   await new Promise<void>((resolve,reject)=>{tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error)})
+   db.close()
+  })
+  await signedRestore.context().setOffline(true)
+  for(const [term,why] of [['Trial fixture','Customer'],['5 Estimate Road','Address'],[roof.jobId,'Job '+roof.jobId],['quote-100','Quote QUOTE-100'],['trial-001','Invoice TRIAL-001']]){
+   await dashboard(signedRestore)
+   await signedRestore.getByRole('searchbox').fill(term)
+   const results=signedRestore.locator('form.search')
+   await expect(results.getByText(why,{exact:true})).toBeVisible()
+   expect(await signedRestore.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+   if(term==='quote-100'||term==='trial-001'){
+    const invoice=term==='trial-001'
+    await button(signedRestore,invoice?'Open invoice TRIAL-001':'Open quote QUOTE-100').click()
+    await expect(signedRestore.getByText(invoice?'Recorded invoice TRIAL-001':'Quote number QUOTE-100',{exact:true})).toBeVisible()
+    expect(await retrieve(signedRestore,invoice?'invoice':'quote')).toBe(invoice?invoiceHash:quoteHash)
+   }else await results.getByRole('button',{name:/5 Estimate Road/}).click()
+   await expect(signedRestore.getByText(roof.jobId,{exact:true}).first()).toBeVisible()
+  }
+  expect((await rows(signedRestore,'commercial'))[0].acceptance).toEqual(accepted)
+  console.log('Offline phone-width five-key search and PDF hashes after settings, price and artwork changes passed')
   async function reconnect(){
    await b.p.reload()
    await expect(b.p.getByText(/Offline — reconnect to sign in/)).toBeVisible()

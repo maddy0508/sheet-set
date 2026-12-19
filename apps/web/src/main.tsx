@@ -27,7 +27,7 @@ const emptyInput: JobInput = { customerName: '', address: '', notes: '' }
 const statuses: JobStatus[] = ['draft', 'active', 'completed', 'archived']
 const statusLabel = (status: JobStatus) => status[0]!.toUpperCase() + status.slice(1)
 
-type Screen = { name: 'dashboard' | 'jobs' | 'maps' | 'settings' | 'new' } | { name: 'detail'; record: JobRecord; commercial?:boolean }
+type Screen = { name: 'dashboard' | 'jobs' | 'maps' | 'settings' | 'new' } | { name: 'detail'; record: JobRecord; commercial?:boolean|{kind:'quote'|'invoice';reference:string} }
 type Records = { state: 'loading' | 'error' } | { state: 'ready'; rows: JobRecord[] }
 
 function App({connected}:{connected?:ConnectedControls}) {
@@ -108,6 +108,14 @@ function App({connected}:{connected?:ConnectedControls}) {
     ? [...records.rows].sort((left, right) => right.job.createdAt.localeCompare(left.job.createdAt))
     : []
   const visible=rows.filter(row=>row.job.status!=='archived')
+  function documentLinks(record:JobRecord){
+    const refs=summaries.get(record.job.id),term=query.trim().toLowerCase()
+    if(!term||!refs||lookup!=='ready')return null
+    const matches=(value:string)=>value.toLowerCase().includes(term)
+    const links=refs.quotes.filter(matches).map(reference=>({kind:'quote' as const,reference}))
+    return <>{refs.invoice&&matches(refs.invoice)&&<button type="button" onClick={()=>setScreen({name:'detail',record,commercial:{kind:'invoice',reference:refs.invoice!}})}>Open invoice {refs.invoice}</button>}
+      {links.map(link=><button type="button" key={link.reference} style={{overflowWrap:'anywhere'}} onClick={()=>setScreen({name:'detail',record,commercial:link})}>Open quote {link.reference}</button>)}</>
+  }
   const suggestions=screen.name==='dashboard'&&query.trim()?findJobs(visible,summaries,query).slice(0,5):[]
   const filtered=rows.filter(({job})=>{
     if(!showArchived&&job.status==='archived'||statusFilter!=='all'&&job.status!==statusFilter)return false
@@ -147,7 +155,7 @@ function App({connected}:{connected?:ConnectedControls}) {
         {screen.name === 'settings' && <><h1 className="section-title" ref={heading} tabIndex={-1}>Settings</h1><fieldset disabled={connected?.busy}><Settings key={connected?.syncVersion??0} connected={!!connected} onDirty={setSettingsDirty} /></fieldset></>}
         {screen.name === 'dashboard' && <>
           <div className="page-heading"><h1 ref={heading} tabIndex={-1}>Dashboard</h1><button className="primary" disabled={records.state !== 'ready'} onClick={() => setScreen({ name: 'new' })}>{draft ? 'Resume draft' : 'New job'}</button></div>
-          <form className="panel search" onSubmit={event => {event.preventDefault(); setStatusFilter('all'); setShowArchived(false);resetDates(); setScreen({name:'jobs'})}}><label htmlFor="dashboard-search">Find a job</label><input id="dashboard-search" type="search" value={query} placeholder="Name, address, job, quote or invoice" onChange={e => setQuery(e.target.value)} /><button type="submit" disabled={records.state !== 'ready'}>Search jobs</button>{query.trim() && records.state === 'ready' && <ul className="job-list">{suggestions.map(({record,reason}) => <li key={record.job.id}><button type="button" className="job-row" onClick={() => setScreen({name:'detail',record})}>{record.property.address}<span className="customer">{record.customer.name}</span><span className="customer">{reason}</span></button></li>)}</ul>}
+          <form className="panel search" onSubmit={event => {event.preventDefault(); setStatusFilter('all'); setShowArchived(false);resetDates(); setScreen({name:'jobs'})}}><label htmlFor="dashboard-search">Find a job</label><input id="dashboard-search" type="search" value={query} placeholder="Name, address, job, quote or invoice" onChange={e => setQuery(e.target.value)} /><button type="submit" disabled={records.state !== 'ready'}>Search jobs</button>{query.trim() && records.state === 'ready' && <ul className="job-list">{suggestions.map(({record,reason}) => <li key={record.job.id}><button type="button" className="job-row" onClick={() => setScreen({name:'detail',record})}>{record.property.address}<span className="customer">{record.customer.name}</span><span className="customer">{reason}</span></button>{documentLinks(record)}</li>)}</ul>}
           {query.trim()&&lookup==='ready'&&records.state==='ready'&&!suggestions.length&&<p role="status">No matching unarchived jobs. Check Jobs for archived records.</p>}</form>
           {records.state === 'loading' && <p role="status">Loading jobs…</p>}
           {records.state === 'error' && <div className="panel empty"><p role="alert">Jobs could not be loaded.</p><button onClick={() => { setRecords({state:'loading'}); retryLoad(n => n + 1) }}>Try again</button></div>}
@@ -227,6 +235,7 @@ function App({connected}:{connected?:ConnectedControls}) {
                           </span>
                           <span className="status">{statusLabel(record.job.status)}</span>
                         </button>
+                        {documentLinks(record)}
                       </li>
                     ))}
                   </ul>
@@ -259,7 +268,7 @@ function App({connected}:{connected?:ConnectedControls}) {
               </dl>
             </div>
             <div className="panel detail"><button onClick={()=>{if(measurementDirty&&!window.confirm('Discard unsaved measurement changes?'))return;setMapJobId(screen.record.job.id);setScreen({name:'maps'})}}>Locate property on map</button></div>
-            <JobChanged.Provider value={record=>jobSaved(record,false)}><OpenCommercial.Provider value={!!screen.commercial}><RoofMeasurement key={screen.record.job.id} jobId={screen.record.job.id} onDirty={setMeasurementDirty} runRoofAi={connected?.runRoofAi} /></OpenCommercial.Provider></JobChanged.Provider>
+            <JobChanged.Provider value={record=>jobSaved(record,false)}><OpenCommercial.Provider value={screen.commercial??false}><RoofMeasurement key={screen.record.job.id} jobId={screen.record.job.id} onDirty={setMeasurementDirty} runRoofAi={connected?.runRoofAi} /></OpenCommercial.Provider></JobChanged.Provider>
             <JobEditor key={screen.record.job.id + ':' + (screen.record.job.revision ?? 0)} record={screen.record} rows={rows} onSaved={record => jobSaved(record, false)} />
             <JobActivity key={'timeline:'+screen.record.job.id+":"+(screen.record.job.revision??0)} record={screen.record}/>
           </>

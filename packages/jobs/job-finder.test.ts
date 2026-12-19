@@ -12,3 +12,6 @@ test('exact names rank first, multi-field queries expose match reasons and unlin
  assert.equal(findJobs(rows.slice(1),refs,'ABC-123').length,0)
  assert.equal(findJobs(rows,refs,'id-2')[0].reason,'Job id-2')
 })
+test('a full customer match is not attributed to an incidental invoice token',()=>{
+ assert.equal(findJobs([row('j','Trial fixture')],new Map([['j',{invoice:'TRIAL-001',quotes:[]}]]),'Trial fixture')[0].reason,'Customer')
+})
