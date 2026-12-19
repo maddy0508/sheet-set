@@ -1,3 +1,5 @@
+import {deriveRoofTakeoff} from './roof-takeoff.ts'
+import {canonical} from './capture-history.ts'
 import type {RoofMeasurementRevision} from './roof-geometry.ts'
 import type {TakeoffRevision} from './roof-takeoff.ts'
 
@@ -6,6 +8,8 @@ export function materialSummary(roof:RoofMeasurementRevision,draft:TakeoffRevisi
   throw Error('Measurement and takeoff revisions do not match.')
  const {result,settings}=draft
  const planes=roof.planes??[roof]
+ if(draft.algorithm!=='convex-strip-v1'||canonical(deriveRoofTakeoff(planes,settings))!==canonical(result))
+  throw Error('Stock layout does not reproduce from the saved geometry, pitch and rules.')
  const lines=[
   'SHEET SET | DRAFT MATERIAL SUMMARY',
   'Review only. Not approved for ordering, cutting or manufacture.',
@@ -14,6 +18,7 @@ export function materialSummary(roof:RoofMeasurementRevision,draft:TakeoffRevisi
   'Source '+roof.source+' · '+roof.frame+(roof.imageEvidenceId?' · evidence '+roof.imageEvidenceId:''),
   'Takeoff '+draft.revision+' · '+draft.id+' · '+draft.createdAt,
   'Algorithm '+draft.algorithm+' · Stock blank lengths rounded up to whole mm',
+  'Manufacturer and capping rules unverified. Classified ridges and hips only. Final cuts unavailable.',
   'Cover '+settings.coverWidthMm+' mm · Blank allowance '+settings.blankAllowanceMm+' mm',
   'Capping allowance '+settings.cappingAllowanceBasisPoints/100+'%',
   '',

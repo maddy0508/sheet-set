@@ -5,7 +5,7 @@ import type {RoofMeasurementRevision} from '../../../packages/jobs/roof-geometry
 import {DraftEstimate} from './draft-estimate'
 import type {MaterialProfile} from '../../../packages/jobs/estimate.ts'
 import {materialSummary} from '../../../packages/jobs/material-summary.ts'
-import {profileChannel,listMaterialProfiles,listTakeoffs,saveTakeoff,listRoofMeasurements} from './job-store'
+import {takeoffRelease,profileChannel,listMaterialProfiles,listTakeoffs,saveTakeoff,listRoofMeasurements} from './job-store'
 const metres=(mm:number)=>(mm/1000).toFixed(2)+' m'
 function Layout({result}:{result:RoofTakeoff}){
  const points=result.planes.flatMap(p=>p.sheets.flatMap(s=>s.polygon))
@@ -44,6 +44,13 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty}:{jobId:string
   return()=>{active=false}
  },[jobId,measurement?.id])
  const saved=history?.find(r=>r.measurementId===measurement?.id)
+ const [link,setLink]=useState<string>()
+ useEffect(()=>{
+  let active=true
+  setLink(undefined)
+  if(saved)takeoffRelease(saved.id).then(id=>{if(active)setLink(id)},()=>{if(active)setError('Release link unavailable.')})
+  return()=>{active=false}
+ },[saved?.id])
  let result:RoofTakeoff|null=null,settings:TakeoffSettings|null=null,validation=''
  if(measurement&&cover.trim()&&allowance.trim()&&lap.trim()){
   try{
@@ -59,7 +66,7 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty}:{jobId:string
   try{
    const [roofs,takeoffs]=await Promise.all([listRoofMeasurements(jobId),listTakeoffs(jobId)])
    if(roofs[0]?.id!==measurement.id||takeoffs[0]?.id!==saved.id)throw Error('Saved revisions changed. Reopen the job before exporting.')
-   const text=materialSummary(roofs[0],takeoffs[0])
+   const text=materialSummary(roofs[0],takeoffs[0])+'Local measurement release '+(await takeoffRelease(saved.id)??'unlinked draft')+'\n'
    const link=document.createElement('a')
    link.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}))
    link.download='sheet-set-draft-'+saved.id+'.txt'
@@ -77,6 +84,7 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty}:{jobId:string
   finally{running.current=false;setBusy(false)}
  }
  return <details className="draft-takeoff"><summary>Automatic roof takeoff</summary>
+ <p>convex-strip-v1 · Unverified profile, overhang and capping rules. Allowances are draft inputs only. Final cuts unavailable.</p>
  <p>Derived from the latest saved roof geometry. Convex pitched planes only. Sheet lengths are conservative stock blanks covering each strip's full slope extent, rounded up to a whole mm, plus the explicit blank allowance. Not final cut dimensions or manufacturer-approved quantities.</p>
  {!measurement?<p>Save a roof measurement first.</p>:<>
  <p className="storage-status">Measurement revision {measurement.revision} · Draft only · Device storage</p>
@@ -90,6 +98,7 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty}:{jobId:string
  {validation&&<p role="alert">{validation}</p>}
  {settings&&!validation&&!result&&<p>Complete pitch, fall direction and shared-datum elevations for every plane first.</p>}
  {result&&<><Layout result={result}/><dl className="roof-results"><div><dt>Stock sheet count</dt><dd>{result.sheetCount} sheets</dd></div><div><dt>Total stock length</dt><dd>{metres(result.totalSheetLengthMm)}</dd></div><div><dt>Ridge/hip capping estimate</dt><dd>{metres(result.cappingEstimateMm)}</dd></div></dl>
+ {(result.edgeTotalsMm.unknown>0||result.edgeTotalsMm.transition>0)&&<p role="alert">Incomplete edge classification. Capping includes only classified ridge and hip lengths. Unresolved edges are excluded.</p>}
  <h3>Derived edge lengths</h3><dl>{Object.entries(result.edgeTotalsMm).map(([kind,length])=><div key={kind}><dt>{kind}</dt><dd>{metres(length)}</dd></div>)}</dl>
  <p className="muted">Unknown and transition edges require operator classification. Eave length is geometric only; gutters, flashings, valley materials, fasteners, minimum pitch, laps and profile constraints are not inferred.</p>
  <details><summary>Stock blank schedule</summary>{result.planes.map(p=><section key={p.planeIndex}><h4>Plane {p.planeIndex+1}</h4><ol>{p.sheets.map(s=><li key={s.number}>{s.lengthMm} mm</li>)}</ol></section>)}</details></>}
@@ -99,6 +108,7 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty}:{jobId:string
  </fieldset>
  <DraftEstimate jobId={jobId} takeoff={history?.[0]?.measurementId===measurement.id?history[0]:undefined} profiles={profiles} blocked={geometryDirty||!same||busy}/>
  {saved&&<p>Saved takeoff revision {saved.revision} · measurement revision {saved.measurementRevision}</p>}
+ {saved&&<p>{link?'Linked measurement release r'+link.split(':').at(-1):'No local release linked'} · {saved.algorithm}</p>}
  </>}
  {message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}
  </details>

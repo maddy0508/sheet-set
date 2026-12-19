@@ -369,14 +369,17 @@ export async function saveTakeoff(jobId:string,measurement:RoofMeasurementRevisi
  const record:TakeoffRevision={id:crypto.randomUUID(),jobId,measurementId:measurement.id,measurementRevision:measurement.revision,revision:expectedRevision+1,createdAt:new Date().toISOString(),settings:{...settings},result,status:'draft',algorithm:'convex-strip-v1'}
  const db=await openDatabase()
  try{
-  const tx=db.transaction(['jobs','roofMeasurements','takeoffs'],'readwrite',{durability:'strict'}),completion=committed(tx)
+  const tx=db.transaction(['jobs','roofMeasurements','takeoffs','syncMeta'],'readwrite',{durability:'strict'}),completion=committed(tx)
   const job=tx.objectStore('jobs').get(jobId),roof=tx.objectStore('roofMeasurements').getAll(),takeoffs=tx.objectStore('takeoffs')
+  const meta=tx.objectStore('syncMeta'),links=meta.getAll()
   const history=takeoffs.getAll()
   let conflict=false
   history.onsuccess=()=>{
    const latest=(roof.result as RoofMeasurementRevision[]).filter(r=>r.jobId===jobId).sort((a,b)=>b.revision-a.revision)[0]
    const revision=(history.result as TakeoffRevision[]).filter(r=>r.jobId===jobId).reduce((n,r)=>Math.max(n,r.revision),0)
    if(!job.result||latest?.id!==measurement.id||revision!==expectedRevision){conflict=true;tx.abort();return}
+   const release=(links.result as Release[]).filter(r=>r.id.startsWith('release:')&&r.jobId===jobId&&r.roof.id===latest.id).sort((a,b)=>b.revision-a.revision)[0]
+   if(release)meta.add({id:'takeoff-release:'+record.id,releaseId:release.id})
    takeoffs.add(record)
   }
   try{await completion}catch(error){if(conflict)throw Error('Roof or takeoff revision changed. Reopen the job before saving.');throw error}
@@ -835,5 +838,14 @@ export async function signMeasurement(roof:RoofMeasurementRevision,review:Review
   await done
   if(!release)throw Error('Measurement or release changed. Reopen this job and review again.')
   return release
+ }finally{db.close()}
+}
+
+export async function takeoffRelease(id:string){
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction('syncMeta','readonly'),req=tx.objectStore('syncMeta').get('takeoff-release:'+id)
+  await committed(tx)
+  return req.result?.releaseId as string|undefined
  }finally{db.close()}
 }

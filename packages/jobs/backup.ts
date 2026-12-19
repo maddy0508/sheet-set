@@ -101,6 +101,12 @@ export async function validateBackupData(input:unknown):Promise<BackupData>{
  for(const row of data.drafts){const d=obj(row.input);if(row.id!=='new-job'||['customerName','address','notes'].some(k=>typeof d[k]!=='string'))throw Error('Invalid job draft.')}
  for(const row of data.syncMeta){
   if(row.id==='workspace')continue
+  if(row.id.startsWith('takeoff-release:')){
+   const takeoff=data.takeoffs.find(t=>'takeoff-release:'+t.id===row.id)
+   const release=data.syncMeta.find(r=>r.id===row.releaseId&&r.id.startsWith('release:')) as unknown as Release
+   if(!takeoff||!release||takeoff.measurementId!==release.roof.id||takeoff.jobId!==release.jobId)throw Error('Invalid takeoff release link.')
+   continue
+  }
   if(row.id.startsWith('release:')){
    const r=row as unknown as Release,roof=data.roofMeasurements.find(v=>v.id===r.roof.id) as unknown as RoofMeasurementRevision
    if(!roof||!date(r.at)||!Number.isSafeInteger(r.revision)||r.revision<1||(r.revision>1&&!data.syncMeta.some(p=>p.id==='release:'+r.jobId+':'+(r.revision-1)))||canonical(r)!==canonical(releaseMeasurement(roof,r.review,r.revision,r.at)))throw Error('Invalid measurement release.')

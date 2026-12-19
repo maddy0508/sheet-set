@@ -37,3 +37,15 @@ test('unknown 3D evidence and unsupported concave sheet layout do not fabricate 
  assert.throws(()=>deriveRoofTakeoff([concave],settings),/convex/i)
  assert.throws(()=>deriveRoofTakeoff([a],{...settings,coverWidthMm:0}))
 })
+
+import {materialSummary} from './material-summary.ts'
+import {measureRoof} from './roof-model.ts'
+test('gable summary refuses altered stock or source pitch even with matching revision IDs',()=>{
+ const roof={...a,planes:[a,b],id:'m',jobId:'j',revision:1,source:'manual-field',frame:'local-mm',status:'draft',createdAt:'fixture',measurement:measureRoof([a,b]).measurements[0]!} as const
+ const input={...roof,planes:[a,b]}
+ const takeoff={id:'t',jobId:'j',measurementId:'m',measurementRevision:1,revision:1,createdAt:'fixture',settings,status:'draft',algorithm:'convex-strip-v1',result:deriveRoofTakeoff(input.planes,settings)!} as const
+ assert.match(materialSummary(input,takeoff),/199416 mm stock/)
+ assert.throws(()=>materialSummary({...input,planes:[{...a,pitchCentidegrees:3000},b]},takeoff))
+ takeoff.result.planes[0]!.sheets[0]!.lengthMm++
+ assert.throws(()=>materialSummary(input,takeoff),/does not reproduce/)
+})
