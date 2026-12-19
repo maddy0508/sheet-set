@@ -1,12 +1,12 @@
 import type {EstimateRevision} from './estimate.ts'
 export type BusinessSnapshot={businessName:string;abn:string;address:string;email:string;phone:string;paymentDetails:string;invoiceTerms:string}
 export type CommercialContext={estimate?:EstimateRevision;customerName:string;address:string;business:BusinessSnapshot;sourceCurrent:boolean}
-export type QuoteSnapshot={id:string;revision:number;createdAt:string;estimate:EstimateRevision;customerName:string;address:string;business:BusinessSnapshot;scope:string}
+export type QuoteSnapshot={number?:string;id:string;revision:number;createdAt:string;estimate:EstimateRevision;customerName:string;address:string;business:BusinessSnapshot;scope:string}
 export type Acceptance={quoteId:string;reference:string;recordedAt:string}
 export type InvoiceDraft={id:string;quoteId:string;createdAt:string;quote:QuoteSnapshot}
 export type Payment={reversalOf?:string;reason?:string;id:string;amountCents:number;reference:string;receivedDate:string;recordedAt:string}
 export type CommercialState={id:string;revision:number;quotes:QuoteSnapshot[];acceptance?:Acceptance;invoice?:InvoiceDraft;issued?:{number:string;recordedAt:string};payments:Payment[]}
-export type CommercialCommand={type:'quote';estimateId:string;scope:string;reviewed:boolean}|{type:'accept';quoteId:string;reference:string}|{type:'invoice'}|{type:'record-issued';number:string}|{type:'reverse';paymentId:string;reason:string}|{type:'payment';amountCents:number;reference:string;receivedDate:string}
+export type CommercialCommand={type:'quote';number?:string;estimateId:string;scope:string;reviewed:boolean}|{type:'accept';quoteId:string;reference:string}|{type:'invoice'}|{type:'record-issued';number:string}|{type:'reverse';paymentId:string;reason:string}|{type:'payment';amountCents:number;reference:string;receivedDate:string}
 export const emptyCommercial=(jobId:string):CommercialState=>({id:jobId,revision:0,quotes:[],payments:[]})
 function required(value:string,max:number,label:string){if(typeof value!=='string'||!value.trim()||value.trim().length>max)throw Error(label+' is required (maximum '+max+' characters).');return value.trim()}
 function date(value:string){if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value)throw Error('Enter a valid received date.');return value}
@@ -26,7 +26,9 @@ export function applyCommercial(state:CommercialState,command:CommercialCommand,
   if(!context.sourceCurrent||!estimate||estimate.id!==command.estimateId||estimate.jobId!==state.id)throw Error('Save a current estimate before creating a quote.')
   if(command.reviewed!==true)throw Error('Confirm review of geometry, rates and exclusions.')
   positive(estimate.totalCents)
-  const quote:QuoteSnapshot={id,revision:state.quotes.length+1,createdAt:at,estimate:structuredClone(estimate),customerName:required(context.customerName,240,'Customer name'),address:required(context.address,500,'Property address'),business:{...context.business,businessName:required(context.business.businessName,240,'Business name in Settings')},scope:required(command.scope,4000,'Reviewed quote scope')}
+  const number=command.number===undefined?undefined:required(command.number,100,'Quote number')
+  if(number&&state.quotes.some(q=>q.number?.toLowerCase()===number.toLowerCase()))throw Error('Quote number already recorded.')
+  const quote:QuoteSnapshot={...(number?{number}:{}),id,revision:state.quotes.length+1,createdAt:at,estimate:structuredClone(estimate),customerName:required(context.customerName,240,'Customer name'),address:required(context.address,500,'Property address'),business:{...context.business,businessName:required(context.business.businessName,240,'Business name in Settings')},scope:required(command.scope,4000,'Reviewed quote scope')}
   return {...next,quotes:[...state.quotes,quote]}
  }
  case 'accept':{

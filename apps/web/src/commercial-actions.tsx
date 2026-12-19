@@ -16,7 +16,7 @@ export function CommercialActions({rows,summaries,onOpen}:{
   const label=state.invoice?'Invoice '+state.invoice+' · '+currency.format(state.balance/100)+' outstanding'
     :state.draft?'Review draft invoice'
     :state.accepted?'Accepted quote · Prepare invoice'
-    :'Quote revision '+state.quotes.length+' · Awaiting acceptance'
+    :'Quote revision '+state.quoteCount+' · Awaiting acceptance'
   return [{record,label}]
  })
  if(!actions.length)return null

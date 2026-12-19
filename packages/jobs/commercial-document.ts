@@ -23,6 +23,7 @@ export function renderDraftDocument(quote:QuoteSnapshot,kind:'quote'|'invoice',b
  if(kind==='invoice'&&(!background||!/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(background)||background.length>100000))throw Error('Import the original invoice template first.')
  const title=kind==='quote'?'QUOTE DRAFT':'INVOICE DRAFT'
  const blocks:Block[]=[
+ ...textBlocks('Quote reference',quote.number??quote.id),
  ...textBlocks('Business',quote.business.businessName),
  ...textBlocks('ABN',quote.business.abn),
  ...textBlocks('Business address',quote.business.address),

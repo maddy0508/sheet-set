@@ -52,3 +52,13 @@ test('receipt corrections are append-only and reject repeat, wrong allocation an
  assert.equal(planCommercialSync(paid,corrected),'pull')
  assert.equal(planCommercialSync(corrected,corrected),'match')
 })
+
+import {makeArchive,verifyArchive} from './document-archive.ts'
+test('PDF archive binds exact issued invoice, bytes and artwork metadata',async()=>{
+ const qid=issued.invoice!.quoteId
+ const row=await makeArchive(issued,'invoice',qid,btoa('%PDF-1.7\nfixture\n%%EOF'),null,issued.issued!.recordedAt)
+ await verifyArchive(paid,row)
+ await assert.rejects(verifyArchive(paid,{...row,base64:btoa('%PDF-1.7\nchanged\n%%EOF')}))
+ await assert.rejects(verifyArchive(paid,{...row,artwork:'other'}))
+ await assert.rejects(verifyArchive({...paid,issued:{...paid.issued!,number:'other'}},row))
+})

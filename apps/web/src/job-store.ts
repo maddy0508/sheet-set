@@ -449,6 +449,7 @@ export async function updateCommercial(jobId:string,expectedRevision:number,comm
     const takeoff=(takeoffs.result as TakeoffRevision[]).filter(r=>r.jobId===jobId).sort((a,b)=>b.revision-a.revision)[0]
     const profile=(profiles.result as MaterialProfile[]).find(r=>r.id===latest?.profile.id)
     const sourceCurrent=!!latest&&!!takeoff&&latest.takeoffId===takeoff.id&&latest.measurementId===roof?.id&&takeoff.measurementId===roof?.id&&profile?.revision===latest.profile.revision
+    if(command.type==='quote'&&command.number&&rows.some(r=>r.quotes.some(q=>q.number?.toLowerCase()===command.number!.trim().toLowerCase())))throw Error('Quote number already recorded on a job.')
     if(command.type==='record-issued'&&rows.some(r=>r.issued?.number.toLowerCase()===command.number.trim().toLowerCase()))throw Error('Invoice number already recorded on a job.')
     result=applyCommercial(state,command,{id:crypto.randomUUID(),at:new Date().toISOString(),context:{estimate:latest,customerName:customer.name,address:property.address,business:business.result?.details??blankBusinessSettings().details,sourceCurrent}})
     if(command.type==='payment'&&rows.some(r=>r.id!==jobId&&r.payments.some(p=>p.reference.toLowerCase()===command.reference.trim().toLowerCase())))throw Error('Receipt reference belongs to another invoice. Check allocation before posting.')
@@ -633,6 +634,8 @@ export async function appendCommercialLocal(workspace:Workspace,expected:Commerc
     const validated=parseDerivedHistory(group,roofs.result as RoofMeasurementRevision[])
     parseCommercialHistory(remote,validated.estimates)
     if(remote.issued&&rows.some(r=>r.id!==remote.id&&r.issued?.number.toLowerCase()===remote.issued?.number.toLowerCase()))return
+    const numbers=new Set(remote.quotes.map(q=>q.number?.toLowerCase()).filter(Boolean))
+    if(rows.some(r=>r.id!==remote.id&&r.quotes.some(q=>q.number&&numbers.has(q.number.toLowerCase()))))return
     const references=new Set(remote.payments.map(p=>p.reference.toLowerCase()))
     if(rows.some(r=>r.id!==remote.id&&r.payments.some(p=>references.has(p.reference.toLowerCase()))))return
     store.put(remote);applied=true
@@ -808,7 +811,7 @@ export async function listCommercialSummaries(){
   const request=tx.objectStore('commercial').getAll()
   await committed(tx)
   return new Map((request.result as CommercialState[]).map(state=>[state.id,{
-   quotes:state.quotes.map(q=>q.id),invoice:state.issued?.number,
+   quoteCount:state.quotes.length,quotes:state.quotes.flatMap(q=>q.number?[q.number,q.id]:[q.id]),invoice:state.issued?.number,
    accepted:Boolean(state.acceptance),draft:Boolean(state.invoice),
    balance:invoiceBalance(state).balanceCents
   }]))
@@ -862,5 +865,25 @@ export async function takeoffRelease(takeoff:TakeoffRevision){
      release.roof.id!==takeoff.measurementId||release.roof.revision!==takeoff.measurementRevision)
    throw Error('The local sign-off does not match this takeoff.')
   return release.id
+ }finally{db.close()}
+}
+
+import type {ArchivedPdf} from '../../../packages/jobs/document-archive.ts'
+import {verifyArchive} from '../../../packages/jobs/document-archive.ts'
+export async function readPdf(id:string):Promise<ArchivedPdf|undefined>{
+ const db=await openDatabase()
+ try{const tx=db.transaction('syncMeta'),req=tx.objectStore('syncMeta').get(id);await committed(tx);return req.result}finally{db.close()}
+}
+export async function storePdf(state:CommercialState,row:ArchivedPdf){
+ await verifyArchive(state,row)
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['syncMeta','commercial'],'readwrite',{durability:'strict'}),done=committed(tx)
+  const current=tx.objectStore('commercial').get(state.id)
+  current.onsuccess=()=>{
+   if(!commercialEqual(current.result,state)){tx.abort();return}
+   tx.objectStore('syncMeta').add(row)
+  }
+  try{await done}catch{throw Error('Archive or commercial history changed. Reopen the job.')}
  }finally{db.close()}
 }

@@ -62,7 +62,38 @@ export async function disposableDatabase(){
    }catch(e){await db.query('ROLLBACK');throw e}
   }
   // Serialize requests because one SQL connection models one transaction at a time.
+  // Separate connections exercise the owner lock. Seed only the prerequisite records in this disposable DB.
+  async function raceNumbers(source,field){
+   const clients=[new Client({connectionString:url.href}),new Client({connectionString:url.href})]
+   const contenders=[]
+   for(let i=0;i<2;i++){
+    const job=crypto.randomUUID(),customer=crypto.randomUUID(),property=crypto.randomUUID()
+    await db.query("insert into public.customers values ($1,$2,'Number fixture')",[owner,customer])
+    await db.query("insert into public.properties values ($1,$2,'Number fixture')",[owner,property])
+    await db.query("insert into public.jobs(owner_id,id,customer_id,property_id,status,revision,notes,created_at) values ($1,$2,$3,$4,'active',0,'',now())",[owner,job,customer,property])
+    const h=structuredClone(source)
+    h.id=job;h.payments=[];h.revision=h.quotes.length+3
+    const q=h.quotes[0]
+    q.estimate.jobId=job;q.id=crypto.randomUUID()
+    q.number=field==='quote'?(i?'race-q':'RACE-Q'):'Q-'+job
+    h.acceptance.quoteId=h.invoice.quoteId=q.id;h.invoice.quote=q;h.invoice.id=crypto.randomUUID()
+    h.issued.number=field==='invoice'?(i?'race-i':'RACE-I'):'I-'+job
+    await db.query('insert into sheet_set_private.derived_histories values ($1,$2,$3)',[owner,job,{jobId:job,estimates:[q.estimate],takeoffs:[]}])
+    contenders.push(h)
+   }
+   try{
+    await Promise.all(clients.map(c=>c.connect()))
+    return await Promise.all(clients.map(async(c,i)=>{
+     await c.query('begin')
+     await c.query('set local role authenticated')
+     await c.query("select set_config('request.jwt.claim.sub',$1,true)",[owner])
+     const result=await c.query('select public.put_commercial_history($1,null) as result',[contenders[i]])
+     await c.query('commit')
+     return result.rows[0].result.status
+    }))
+   }finally{await Promise.all(clients.map(c=>c.end()))}
+  }
   let tail=Promise.resolve()
-  return {rpc:(name,body={})=>{const result=tail.then(()=>rpc(name,body));tail=result.catch(()=>{});return result},cleanup}
+  return {raceNumbers,rpc:(name,body={})=>{const result=tail.then(()=>rpc(name,body));tail=result.catch(()=>{});return result},cleanup}
  }catch(e){await cleanup();throw e}
 }

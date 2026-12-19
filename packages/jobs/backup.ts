@@ -1,3 +1,6 @@
+import {verifyArchive} from './document-archive.ts'
+import type {ArchivedPdf} from './document-archive.ts'
+import type {CommercialState} from './commercial.ts'
 import {releaseMeasurement} from './measurement-release.ts'
 import type {Release} from './measurement-release.ts'
 import {canonical} from './capture-history.ts'
@@ -81,6 +84,7 @@ export async function validateBackupData(input:unknown):Promise<BackupData>{
   const evidence=await describeEvidence(row as unknown as ImageEvidence);verified.set(row.id,evidence)
  }
  for(const key of ['roofMeasurements','propertyLocations','takeoffs','estimates'] as const)for(const row of data[key])if(!jobs.has(String(row.jobId)))throw Error('Orphan '+key)
+ const commercialRows=data.commercial as unknown as CommercialState[]
  for(const row of data.commercial)if(!jobs.has(row.id))throw Error('Orphan commercial history.')
  const forJob=(store:BackupStore,jobId:string)=>data[store].filter(r=>r.jobId===jobId).sort((a,b)=>Number(a.revision)-Number(b.revision))
  for(const jobId of jobs){
@@ -92,6 +96,9 @@ export async function validateBackupData(input:unknown):Promise<BackupData>{
   const commercial=data.commercial.find(r=>r.id===jobId)
   if(commercial)parseCommercialHistory(commercial,estimates as unknown as EstimateRevision[])
  }
+ for(const refs of [commercialRows.flatMap(s=>s.quotes.flatMap(q=>q.number?[q.number]:[])),commercialRows.flatMap(s=>s.issued?[s.issued.number]:[])]){
+  if(new Set(refs.map(v=>v.toLowerCase())).size!==refs.length)throw Error('Duplicate document number.')
+ }
  for(const row of data.materialProfiles)parseSharedRecord({kind:'profile',id:row.id,value:row})
  for(const row of data.settings){
   if(row.id==='business')parseSharedRecord({kind:'business',id:'business',value:row})
@@ -101,6 +108,12 @@ export async function validateBackupData(input:unknown):Promise<BackupData>{
  for(const row of data.drafts){const d=obj(row.input);if(row.id!=='new-job'||['customerName','address','notes'].some(k=>typeof d[k]!=='string'))throw Error('Invalid job draft.')}
  for(const row of data.syncMeta){
   if(row.id==='workspace')continue
+  if(row.id.startsWith('pdf:')){
+   const state=commercialRows.find(s=>s.id===row.jobId)
+   if(!state)throw Error('Orphan PDF archive.')
+   await verifyArchive(state,row as unknown as ArchivedPdf)
+   continue
+  }
   if(row.id.startsWith('takeoff-release:')){
    const takeoff=data.takeoffs.find(t=>'takeoff-release:'+t.id===row.id)
    const release=data.syncMeta.find(r=>r.id===row.releaseId&&r.id.startsWith('release:')) as unknown as Release
