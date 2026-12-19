@@ -195,5 +195,11 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
   await entries.first().click()
   await expect(timeline.locator('pre:visible')).toContainText('Fixture bank transfer')
   await expect(timeline.locator('pre:visible')).toContainText('20000')
+  await p.getByText('Quotes, invoices & payments',{exact:true}).click()
+  await timeline.getByRole('button',{name:'Open invoice record'}).click()
+  await expect(p.getByRole('heading',{name:'Invoice record'})).toBeFocused()
+  await entries.filter({hasText:'Acceptance recorded'}).click()
+  await timeline.getByRole('button',{name:'Open quote revision'}).click()
+  await expect(p.locator('summary[id^="saved-quote-"]')).toBeFocused()
  }finally{await target.close()}
 })

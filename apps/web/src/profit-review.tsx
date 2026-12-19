@@ -36,7 +36,7 @@ export function ProfitReview({state,run}:{state:CommercialState;run:(command:Com
    }
   }catch(e){setError(e instanceof Error?e.message:'Closeout check failed.')}finally{setChecking(false)}
  }
- return <details><summary>Job costing and closeout</summary>
+ return <details><summary id="profit-record">Job costing and closeout</summary>
  <p>Revenue uses the recorded invoice subtotal before GST. Enter supplier and labour costs excluding GST. Margin is gross profit divided by revenue.</p>
  <dl>{[['Revenue',money(summary.revenue)],['Costs',money(summary.costs)],['Gross profit',money(summary.profit)],['Margin',summary.margin===null?'Incomplete':summary.margin.toFixed(2)+'%']].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
  {summary.items.map(item=><p key={item.id}>{item.description} · {money(item.amountCents)}
