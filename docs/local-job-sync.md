@@ -1,0 +1,9 @@
+# Local Jobs replay contract
+
+The shared replay runner preserves original payloads and sends each job's create/update sequence in revision order. Applied entries remain in IndexedDB as a durable history; conflicts and permanent validation errors block dependent updates for that job. Unknown responses, network failures and authentication errors stop the pass without acknowledging the operation. Replays do not delete job data. Concurrent browser replay is serialized with Web Locks; if unsupported, no sync is attempted.
+
+The transport accepts an externally acquired Supabase Auth access token and a trusted deployment's HTTPS Supabase URL and publishable key. The authenticated database RPC current_sheet_set_operator verifies the provisioned singleton before any job payload is transmitted. Local ownership is bound to both origin and verified operator UUID only upon explicit adoption. Rebinding a populated device to another owner or project is prohibited. No tokens are persisted by this module. No automatic transfer occurs. The transport is an integration entry point, not a sign-in screen or authenticated user session controller.
+
+Limitations: only outbound job writes implemented. Existing local app is still a local-only prototype without authenticated read gating. Do not deploy with real customer information until authenticated device access, explicit adoption UI, logout and expiry behavior, pull/reconciliation, multi-device recovery, settings sync and real Supabase JWT tests are completed. Never expose secret/service-role keys. Conflicts need review UI and server snapshots. Keep applied receipts until a verified compaction protocol exists. This slice does not create or configure a hosted project.
+
+References: https://supabase.com/docs/guides/api/creating-routes ; https://supabase.com/docs/guides/getting-started/api-keys

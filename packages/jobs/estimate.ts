@@ -1,0 +1,49 @@
+import type {TakeoffRevision} from './roof-takeoff.ts'
+export type MaterialProfile={id:string;revision:number;name:string;coverWidthMm:number;sheetRateCents:number|null;cappingRateCents:number|null}
+export type ManualCharge={description:string;quantity:number;unitRateCents:number}
+export type TaxTreatment='none'|'gst-10'
+export type EstimateLine={description:string;unit:'m'|'each';quantityMm?:number;quantity?:number;unitRateCents:number;amountCents:number;source:'sheet-stock'|'ridge-hip-capping'|'manual'}
+export type Estimate={takeoffId:string;measurementId:string;profile:MaterialProfile;lines:EstimateLine[];subtotalCents:number;taxCents:number;totalCents:number;tax:TaxTreatment;warnings:string[]}
+export type EstimateRevision=Estimate&{id:string;jobId:string;revision:number;createdAt:string;status:'draft';manualCharges:ManualCharge[]}
+function integer(n:number,min:number,max:number,label:string){if(!Number.isSafeInteger(n)||n<min||n>max)throw Error(label+' is outside the supported range.');return n}
+export function parseRate(raw:string):number|null{
+ const s=raw.trim();if(!s)return null
+ if(!/^\d{1,7}(?:\.\d{1,2})?$/.test(s))throw Error('Enter a nonnegative dollar amount with at most two decimal places.')
+ const [whole,fraction='']=s.split('.');return Number(whole)*100+Number(fraction.padEnd(2,'0'))
+}
+export function validateProfile(p:MaterialProfile):MaterialProfile{
+ if(!p.id||typeof p.name!=='string'||!p.name.trim()||p.name.length>160)throw Error('Material profile name is required.')
+ integer(p.revision,1,1000000,'Profile revision');integer(p.coverWidthMm,1,10000,'Effective cover width')
+ for(const rate of [p.sheetRateCents,p.cappingRateCents])if(rate!==null)integer(rate,0,999999999,'Rate')
+ return {...p,name:p.name.trim()}
+}
+function roundRatio(n:bigint,d:bigint):number{
+ const result=Number((n+d/2n)/d);if(!Number.isSafeInteger(result))throw Error('Amount exceeds safe cents range.');return result
+}
+export function buildEstimate(takeoff:TakeoffRevision,input:MaterialProfile,manual:readonly ManualCharge[],tax:TaxTreatment):Estimate{
+ const profile=validateProfile(input)
+ if(profile.coverWidthMm!==takeoff.settings.coverWidthMm)throw Error('Profile cover width differs from saved takeoff. Recalculate the takeoff.')
+ if(tax!=='none'&&tax!=='gst-10')throw Error('Select tax treatment explicitly.')
+ if(manual.length>100)throw Error('At most 100 manual charges.')
+ const lines:EstimateLine[]=[]
+ function lengthLine(description:string,quantityMm:number,rate:number|null,source:'sheet-stock'|'ridge-hip-capping'){
+  integer(quantityMm,0,10000000000,'Stock quantity')
+  if(!quantityMm)return
+  if(rate===null)throw Error('Enter the '+description+' rate in Settings; an unknown rate is not zero.')
+  lines.push({description,unit:'m',quantityMm,unitRateCents:rate,amountCents:roundRatio(BigInt(quantityMm)*BigInt(rate),1000n),source})
+ }
+ lengthLine('Roof sheet stock',takeoff.result.totalSheetLengthMm,profile.sheetRateCents,'sheet-stock')
+ lengthLine('Ridge / hip capping',takeoff.result.cappingEstimateMm,profile.cappingRateCents,'ridge-hip-capping')
+ for(const row of manual){
+  if(!row.description.trim()||row.description.length>240)throw Error('Manual item description required.')
+  integer(row.quantity,1,100000,'Quantity');integer(row.unitRateCents,0,999999999,'Manual rate')
+  lines.push({description:row.description.trim(),unit:'each',quantity:row.quantity,unitRateCents:row.unitRateCents,amountCents:roundRatio(BigInt(row.quantity)*BigInt(row.unitRateCents),1n),source:'manual'})
+ }
+ const subtotalCents=lines.reduce((s,l)=>s+l.amountCents,0)
+ integer(subtotalCents,0,Number.MAX_SAFE_INTEGER,'Subtotal')
+ const taxCents=tax==='gst-10'?roundRatio(BigInt(subtotalCents),10n):0
+ const totalCents=integer(subtotalCents+taxCents,0,Number.MAX_SAFE_INTEGER,'Total')
+ const warnings=['Draft quantities only; not a quote or manufacturing order.','Labour, fasteners, valleys, gutters, flashings, waste and other accessories are excluded unless explicitly added.']
+ if(takeoff.result.edgeTotalsMm.unknown||takeoff.result.edgeTotalsMm.transition)warnings.push('Unknown or transition edges require review.')
+ return {takeoffId:takeoff.id,measurementId:takeoff.measurementId,profile,lines,subtotalCents,taxCents,totalCents,tax,warnings}
+}

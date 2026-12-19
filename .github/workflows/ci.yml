@@ -1,0 +1,88 @@
+name: Sheet Set CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: sheet-set-trial
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - run: npm run build:sheetset
+      - run: npm run test:connected
+      - name: Build isolated trial frontend (synthetic URL only)
+        run: npm run build:sheetset
+        env:
+          VITE_SUPABASE_URL: https://sheetsettrial.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_trial-fixture
+      - name: Two independent browser sessions through disposable PostgreSQL
+        run: npm run test:trial
+        env:
+          SHEET_SET_TRIAL_DATABASE_URL: postgresql://postgres:sheet-set-trial@127.0.0.1:5432/postgres
+      - name: Live public endpoint probes (diagnostic, external availability)
+        continue-on-error: true
+        run: npm run check:providers
+      - name: Upload UI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-verification
+          path: |
+            test-results/**/*.png
+            test-results-connected/**/*.png
+            test-results-trial/**/*.png
+          if-no-files-found: warn
+
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: sheet-set-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: sheet-set-ci
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Database contract tests (disposable PostgreSQL)
+        run: bash scripts/test-database.sh

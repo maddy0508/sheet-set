@@ -1,0 +1,33 @@
+# Roof AI model decision and Roboflow pilot (17 Dec 2026)
+
+Hosted first trial: SAM 3 concept segmentation via Roboflow's documented fixed endpoint. Independent baseline: Grounding DINO (verify checkpoint licence) + Apache-2.0 SAM 2.1. Fine-tuning candidate: RF-DETR instance segmentation, Apache-2.0 core package/checkpoints, not proprietary plus/NAS or semantic variants. No evidence yet that any model wins on Australian metal roofs. COCO benchmarks are not roof benchmarks. Roboflow current free tier advertises 10 monthly credits and private projects; confirm SAM3 credit cost and model/data terms before sending. Disable optional workspace data licensing/training, confirm external processing and retention. No new billing or account created. SAM3 custom Meta licence must be reviewed for this deployment. Source image licence must separately permit commercial AI and third-party processing.
+
+## One-image pilot (no browser API secret)
+From a trusted workstation with Node 22.18+, set ROBOFLOW_API_KEY securely in the local environment, never in GitHub/browser/chat. Use original calibrated PNG with known ground scale and documented permission. Create manifest.json locally, with fields: imageSha256 (SHA256 of exact PNG), sourceName, licence, micrometresPerPixel (integer), displayAndMeasureAllowed:true, commercialAiAllowed:true, cloudUploadAllowed:true. Verify the rights and exact image first. Run:
+`node scripts/roboflow-pilot.mjs roof.png manifest.json result.json --send`
+The explicit send flag submits one potentially billable request, never retries, writes result only to a new local file. No automatic selection. Import the identical PNG into job image evidence with commercial AI permission checked, paste result JSON in Import Roboflow roof candidates, preview correct candidate and use traced plane. Review and save draft. Exact image hash/dimensions checked, unsupported disconnected masks or invalid geometry rejected, exact collinear simplification only. Large/complex masks may require manual trace. Original response and candidate index retained in measurement revision; operator may edit geometry. No pitch/elevation invented. No automatic hosted inference or address imagery retrieval in the app yet.
+
+## Evaluation
+Use 30–50 separately rights-cleared Australian roofs initially, grouped by site; reserve held-out sites (no crop leakage). Include multi-building, shadows, trees, metal reflections, flat/gable/hip and different GSD. Independently verify selected building and ground truth, field measurements where available. Record correct-building rate, mask IoU, boundary error in metres, area error, rejection rate, latency and actual credits. Compare SAM3 against GroundingDINO/SAM2.1 under identical crops and ground truth; select model only after review. Train RF-DETR-Seg if zero-shot misses recurring cases; label building instance and roof planes separately, do not treat perimeter as plane segmentation. Fit planes from authorised DSM/LiDAR/XYZ model; no metric height from RGB alone. Benchmark and actual credentials/data still missing.
+
+References: https://docs.roboflow.com/models/fr/supported-models/sam3 ; https://roboflow.com/pricing ; https://docs.roboflow.com/platform/billing-and-plans ; https://github.com/roboflow/rf-detr ; https://github.com/facebookresearch/sam3/blob/main/LICENSE ; https://github.com/facebookresearch/sam2 ; https://github.com/IDEA-Research/GroundingDINO .
+
+## MMM-240 and MMM-267 offline evaluation
+
+The pilot above remains on hold. No external transfers, inference or training until the business owner clears source rights, benchmark and approval gates. The offline comparison runs on numeric annotations only. The synthetic unit tests are software checks, not roof accuracy evidence.
+
+Before collecting cases, register site pseudonym, capture date, provider and asset ID, source digest, licence version and evidence, attribution, permission for derived annotations, evaluation, training and external processing separately, expiry, privacy review and reviewer. Quarantine incomplete entries. Do not treat map access as ML permission. Keep originals and site mappings outside Git under controlled access. Split by property before cropping so neighbouring tiles, overlapping captures or later dates of the same property never cross splits. Reserve a blind test set and do not tune on it.
+
+Stratify by Australian residential and commercial construction, roof material and form, resolution, shadows, vegetation, occlusion, multiple buildings and unusable views. Two reviewers should independently mark the intended building, visible roof boundary, planes and observed features. Adjudicate disagreements, retain unknown regions and identify cases requiring abstention. Record crop dimensions and scale. No height labels inferred from RGB.
+
+Run `node scripts/compare-roof-masks.mjs /path/to/approved-numeric-cases.json`. For example, this synthetic comparison deliberately fails because the candidate loses a pixel.
+
+```json
+{
+  "sites":[{"id":"demo","condition":"shadow","width":3,"height":2,"truth":{"building":"A","pixels":[0,1,3]}}],
+  "baseline":{"model":"fixture-v1","predictions":[{"id":"demo","building":"A","pixels":[0,1,3]}]},
+  "candidate":{"model":"fixture-v2","predictions":[{"id":"demo","building":"A","pixels":[0,1]}]}
+}
+```
+
+Use zero-based row-major indices on identical crops. Replace truth with null when abstention is required and replace building and pixels with a nonempty reason for abstentions. Freeze dataset and model versions before comparison. Each case reports building selection, abstention and mask intersection over union. A lost correct selection, lost correct abstention, decreased IoU or change from missed to wrong building fails the comparison. Review regressions individually. This relative check establishes no absolute acceptance threshold. Plane and feature scoring, boundary distance, calibration and device benchmarking remain outstanding.
