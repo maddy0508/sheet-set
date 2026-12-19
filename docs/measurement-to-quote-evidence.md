@@ -18,4 +18,12 @@
 | MMM-294 | 3147004, 96644f6 · Two syncs and identical RPC replay leave one new revision for each edit. Session A receives both. Full commercial history unchanged including $1,246.35 invoice, $200 payment and $1,046.35 balance. |
 | MMM-295 | 96644f6 · Independent stock and cent checks at 45° and 30°, preserved history and offline reopen. Hosted and physical-device evidence outstanding. |
 
+## Local sign-off across devices
+
+| Issue | Paste-ready verification |
+| --- | --- |
+| MMM-270 | 4c12445 · Operator A signed manual measurement r1. After sync B displayed Draft and an explicit missing sign-off warning. B had no release or link records. Restoring A's encrypted backup recovered the exact release snapshot and takeoff link. Restoring B's backup left both absent. |
+| MMM-283 | 4c12445 · Both restored material summaries retain the original measurement and takeoff IDs, 14 sheets and 99,708 mm of stock. Only A's summary contains the original release ID. B explicitly reports missing local sign-off and no approval for manufacture. |
+| MMM-294 | 4c12445 · tests-trial/two-session.spec.ts compared A and B's complete takeoff, estimate and quote after sync, including 124,635 cents. The existing payment, invoice and replay checks still pass. Chromium sessions used disposable PostgreSQL 17.12 with simulated HTTP and authentication. Hosted staging and physical Android remain unverified for this change. |
+
 Next ticket is MMM-294. Repeat the existing isolated staging preflight after the owner resolves public signup. Run hosted two-session replay only when preflight passes. MMM-298 physical Android close and relaunch follows that gate. MMM-305 supplier rules still block manufacturing use.
