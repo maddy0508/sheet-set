@@ -8,7 +8,7 @@ import {DraftDocumentPreview} from './draft-document-preview'
 import {readCommercial,updateCommercial} from './job-store'
 const money=(c:number)=>new Intl.NumberFormat('en-AU',{style:'currency',currency:'AUD'}).format(c/100)
 function Snapshot({quote}:{quote:QuoteSnapshot}){
- return <section className="panel detail"><h4>Quote draft revision {quote.revision}</h4><p style={{overflowWrap:"anywhere"}}>Quote ID {quote.id}</p><p>{quote.business.businessName} · {quote.customerName} · {quote.address}</p><p style={{whiteSpace:'pre-wrap'}}>{quote.scope}</p><p>Estimate revision {quote.estimate.revision} · {quote.estimate.profile.name} rev {quote.estimate.profile.revision}</p><dl>{quote.estimate.lines.map((l,i)=><div key={i}><dt>{l.description} · {l.unit==='m'?(l.quantityMm!/1000).toFixed(3):l.quantity} {l.unit} × {money(l.unitRateCents)}</dt><dd>{money(l.amountCents)}</dd></div>)}<div><dt>Subtotal</dt><dd>{money(quote.estimate.subtotalCents)}</dd></div><div><dt>Tax</dt><dd>{money(quote.estimate.taxCents)}</dd></div><div><dt>Total</dt><dd>{money(quote.estimate.totalCents)}</dd></div></dl><ul>{quote.estimate.warnings.map(w=><li key={w}>{w}</li>)}</ul></section>
+ return <section className="panel detail"><h4>Quote draft revision {quote.revision}</h4><p style={{overflowWrap:"anywhere"}}>Quote ID {quote.id}</p><p>{quote.business.businessName} · {quote.customerName} · {quote.address}</p><p style={{whiteSpace:'pre-wrap'}}>{quote.scope}</p><p>Estimate revision {quote.estimate.revision} · {quote.estimate.profile.name} rev {quote.estimate.profile.revision}</p><p style={{overflowWrap:"anywhere"}}>Takeoff {quote.estimate.takeoffId} · measurement {quote.estimate.measurementId}</p><dl>{quote.estimate.lines.map((l,i)=><div key={i}><dt>{l.description} · {l.unit==='m'?(l.quantityMm!/1000).toFixed(3):l.quantity} {l.unit} × {money(l.unitRateCents)}</dt><dd>{money(l.amountCents)}</dd></div>)}<div><dt>Subtotal</dt><dd>{money(quote.estimate.subtotalCents)}</dd></div><div><dt>Tax</dt><dd>{money(quote.estimate.taxCents)}</dd></div><div><dt>Total</dt><dd>{money(quote.estimate.totalCents)}</dd></div></dl><ul>{quote.estimate.warnings.map(w=><li key={w}>{w}</li>)}</ul></section>
 }
 export function CommercialWorkspace({jobId,estimate,blocked}:{jobId:string;estimate?:EstimateRevision;blocked:boolean}){
  const [state,setState]=useState<CommercialState|null>(null),[scope,setScope]=useState(''),[reviewed,setReviewed]=useState(false),[acceptance,setAcceptance]=useState(''),[invoiceNumber,setInvoiceNumber]=useState(''),[amount,setAmount]=useState(''),[reference,setReference]=useState(''),[received,setReceived]=useState(''),[message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false)
@@ -24,6 +24,7 @@ export function CommercialWorkspace({jobId,estimate,blocked}:{jobId:string;estim
   panel.current.scrollIntoView({block:'start'})
  },[openOnEntry])
  useEffect(()=>{let active=true;readCommercial(jobId).then(s=>{if(active)setState(s)},()=>{if(active)setError('Commercial records could not be loaded.')});return()=>{active=false}},[jobId])
+ useEffect(()=>setReviewed(false),[estimate?.id])
  const latest=state?.quotes.at(-1)
  const balance=state?invoiceBalance(state):null
  async function run(command:CommercialCommand,success:string){

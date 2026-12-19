@@ -260,10 +260,11 @@ export async function listRoofMeasurements(jobId:string):Promise<RoofMeasurement
   }finally{db.close()}
 }
 export const roofChangeChannel='sheet-set-roof-revisions'
-function announceRoofChange(){
+export const profileChannel='sheet-set-profile-revisions'
+function announceRoofChange(name=roofChangeChannel){
  // Notifications are advisory. Only committed IndexedDB records determine freshness.
  try{
-  const channel=new BroadcastChannel(roofChangeChannel)
+  const channel=new BroadcastChannel(name)
   channel.postMessage('changed')
   channel.close()
  }catch{/* Browsers without BroadcastChannel recheck on focus. */}
@@ -395,6 +396,7 @@ export async function saveMaterialProfile(input:MaterialProfile,expectedRevision
   let conflict=false
   old.onsuccess=()=>{if((old.result?.revision??0)!==expectedRevision){conflict=true;tx.abort();return}store.put(record)}
   try{await completion}catch(e){if(conflict)throw Error('Profile changed in another tab. Reopen Settings.');throw e}
+  announceRoofChange(profileChannel)
   return record
  }finally{db.close()}
 }
@@ -526,7 +528,9 @@ export async function applySharedLocal(workspace:Workspace,expected:SharedRecord
     meta.put({id:'shared-baselines',rows:[...rows,remote]});applied=true
    }catch{tx.abort()}
   }
-  await done;return applied
+  await done
+  if(applied&&pull&&remote.kind==='profile')announceRoofChange(profileChannel)
+  return applied
  }finally{db.close()}
 }
 

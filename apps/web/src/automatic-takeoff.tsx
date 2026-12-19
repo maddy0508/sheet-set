@@ -5,7 +5,7 @@ import type {RoofMeasurementRevision} from '../../../packages/jobs/roof-geometry
 import {DraftEstimate} from './draft-estimate'
 import type {MaterialProfile} from '../../../packages/jobs/estimate.ts'
 import {materialSummary} from '../../../packages/jobs/material-summary.ts'
-import {listMaterialProfiles,listTakeoffs,saveTakeoff,listRoofMeasurements} from './job-store'
+import {profileChannel,listMaterialProfiles,listTakeoffs,saveTakeoff,listRoofMeasurements} from './job-store'
 const metres=(mm:number)=>(mm/1000).toFixed(2)+' m'
 function Layout({result}:{result:RoofTakeoff}){
  const points=result.planes.flatMap(p=>p.sheets.flatMap(s=>s.polygon))
@@ -22,7 +22,21 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty}:{jobId:string
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
  const [profiles,setProfiles]=useState<MaterialProfile[]>([])
  const [profileId,setProfileId]=useState('')
- useEffect(()=>{let active=true;listMaterialProfiles().then(rows=>{if(active)setProfiles(rows)},()=>{if(active)setError('Material profiles could not be loaded.')});return()=>{active=false}},[jobId])
+ useEffect(()=>{
+  let generation=0
+  const refresh=()=>{
+   const request=++generation
+   listMaterialProfiles().then(rows=>{if(request===generation)setProfiles(rows)},()=>{
+    if(request===generation){setProfiles([]);setError('Material profiles could not be loaded.')}
+   })
+  }
+  let channel:BroadcastChannel|undefined
+  try{channel=new BroadcastChannel(profileChannel);channel.onmessage=refresh}catch{/* focus fallback */}
+  window.addEventListener('focus',refresh)
+  document.addEventListener('visibilitychange',refresh)
+  refresh()
+  return()=>{generation++;channel?.close();window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh)}
+ },[jobId])
  const running=useRef(false)
  useEffect(()=>{
   let active=true
