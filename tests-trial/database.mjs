@@ -72,7 +72,7 @@ export async function disposableDatabase(){
     await db.query("insert into public.properties values ($1,$2,'Number fixture')",[owner,property])
     await db.query("insert into public.jobs(owner_id,id,customer_id,property_id,status,revision,notes,created_at) values ($1,$2,$3,$4,'active',0,'',now())",[owner,job,customer,property])
     const h=structuredClone(source)
-    h.id=job;delete h.review;h.payments=[];h.revision=h.quotes.length+3
+    h.id=job;h.quotes=[h.quotes.at(-1)];h.quotes[0].revision=1;delete h.review;h.payments=[];h.revision=h.quotes.length+3
     const q=h.quotes[0]
     q.estimate.jobId=job;q.id=crypto.randomUUID()
     q.number=field==='quote'?(i?'race-q':'RACE-Q'):'Q-'+job

@@ -87,3 +87,21 @@ test('closeout requires paid invoice, costs and evidence, retaining cost changes
  assert.equal(profitReview(open).closed,false)
  assert.equal(planCommercialSync(closed,open),'pull')
 })
+
+import {overdue} from './commercial.ts'
+test('external quote is a separate frozen revision and due date follows corrected balances',()=>{
+ const command={type:'quote' as const,estimateId:estimate!.id,scope:'New scope',reviewed:true,issueDate:'2026-12-17'}
+ assert.throws(()=>step(q,command),/number/)
+ const recorded=step(q,{...command,number:'Q-001'})
+ assert.deepEqual(recorded.quotes[0],q.quotes[0])
+ assert.deepEqual(parseCommercialHistory(recorded,[estimate!]),recorded)
+ assert.throws(()=>step(recorded,{...command,number:'q-001'}),/already/)
+ const dated=step(i,{type:'record-issued',number:'INV-002',dueDate:'2026-12-18'})
+ assert.equal(overdue(dated,'2026-12-18'),false)
+ assert.equal(overdue(dated,'2026-12-19'),true)
+ const settled=step(dated,{...payment,amountCents:11000})
+ assert.equal(overdue(settled,'2026-12-19'),false)
+ const reversed=step(settled,{type:'reverse',paymentId:settled.payments[0]!.id,reason:'Misposted'})
+ assert.equal(overdue(reversed,'2026-12-19'),true)
+ assert.deepEqual(parseCommercialHistory(reversed,[estimate!]),reversed)
+})

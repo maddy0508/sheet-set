@@ -18,7 +18,7 @@ async function render(state:CommercialState,q:QuoteSnapshot,kind:ArchiveKind){
   'Job '+state.id,'Quote '+(q.number??q.id)+' · r'+q.revision+' · '+q.createdAt,
   q.customerName,q.address,q.scope,...q.estimate.lines.map(l=>l.description+' · '+(l.unit==='m'?(l.quantityMm!/1000).toFixed(3):l.quantity)+' '+l.unit+' × '+money(l.unitRateCents)+' = '+money(l.amountCents)),
   'Subtotal '+money(q.estimate.subtotalCents)+'   GST '+money(q.estimate.taxCents)+'   Total AUD '+money(q.estimate.totalCents),
-  ...(invoice?['Recorded '+state.issued!.recordedAt,'Acceptance '+state.acceptance!.reference,q.business.paymentDetails,q.business.invoiceTerms]:[]),
+  ...(invoice?['Recorded '+state.issued!.recordedAt,'Due '+(state.issued!.dueDate??'date unset'),'Acceptance '+state.acceptance!.reference,q.business.paymentDetails,q.business.invoiceTerms]:[]),
   ...q.estimate.warnings]
  // Rasterise the type with the page so archived copies never depend on a later font or template.
  await document.fonts.ready
@@ -39,7 +39,7 @@ async function render(state:CommercialState,q:QuoteSnapshot,kind:ArchiveKind){
    if(background)ctx.drawImage(background,0,0,1240,1754)
    const top=background?540:110
    ctx.fillStyle='#152e40';ctx.font='bold 30px sans-serif'
-   ctx.fillText(invoice?'EXTERNAL INVOICE RECORD · '+state.issued!.number:'QUOTE DRAFT · INTERNAL COPY',110,top,1000)
+   ctx.fillText(invoice?'EXTERNAL INVOICE RECORD · '+state.issued!.number:q.issueDate?'EXTERNAL QUOTE RECORD · '+q.issueDate:'QUOTE DRAFT · INTERNAL COPY',110,top,1000)
    ctx.font='26px sans-serif'
    ctx.fillText('Not a tax invoice · Review only · Page '+(1+start/perPage),110,top+42)
    wrapped.slice(start,start+perPage).forEach((line,i)=>ctx.fillText(line,110,top+105+i*36))

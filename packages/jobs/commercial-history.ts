@@ -34,12 +34,12 @@ export function parseCommercialHistory(raw:unknown,estimates:readonly EstimateRe
   if(!estimate||canonical(estimate)!==canonical(q.estimate))throw Error('Missing exact source estimate.')
   if(!q.business||Object.keys(q.business).sort().join(',')!=='abn,address,businessName,email,invoiceTerms,paymentDetails,phone'||Object.values(q.business).some(v=>typeof v!=='string'||v.length>4000))throw Error('Invalid business snapshot.')
   ctx={estimate,customerName:q.customerName,address:q.address,business:q.business,sourceCurrent:true}
-  step({type:'quote',number:q.number,estimateId:estimate.id,scope:q.scope,reviewed:true},q.id,q.createdAt,true)
+  step({type:'quote',number:q.number,issueDate:q.issueDate,estimateId:estimate.id,scope:q.scope,reviewed:true},q.id,q.createdAt,true)
  }
  const latest=s.quotes.at(-1)!
  if(s.acceptance)step({type:'accept',quoteId:s.acceptance.quoteId,reference:s.acceptance.reference},latest.id,s.acceptance.recordedAt)
  if(s.invoice)step({type:'invoice'},s.invoice.id,s.invoice.createdAt,true)
- if(s.issued)step({type:'record-issued',number:s.issued.number},latest.id,s.issued.recordedAt)
+ if(s.issued)step({type:'record-issued',number:s.issued.number,dueDate:s.issued.dueDate},latest.id,s.issued.recordedAt)
  let cursor=0
  const review=s.review??[]
  for(let i=0;i<=s.payments.length;i++){
