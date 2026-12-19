@@ -39,7 +39,7 @@ export function parseCommercialHistory(raw:unknown,estimates:readonly EstimateRe
  if(s.acceptance)step({type:'accept',quoteId:s.acceptance.quoteId,reference:s.acceptance.reference},latest.id,s.acceptance.recordedAt)
  if(s.invoice)step({type:'invoice'},s.invoice.id,s.invoice.createdAt,true)
  if(s.issued)step({type:'record-issued',number:s.issued.number},latest.id,s.issued.recordedAt)
- for(const p of s.payments)step({type:'payment',amountCents:p.amountCents,reference:p.reference,receivedDate:p.receivedDate},p.id,p.recordedAt,true)
+ for(const p of s.payments)step(p.reversalOf?{type:'reverse',paymentId:p.reversalOf,reason:p.reason!}:{type:'payment',amountCents:p.amountCents,reference:p.reference,receivedDate:p.receivedDate},p.id,p.recordedAt,true)
  if(!commercialEqual(state,s))throw Error('Commercial record is inconsistent with its history.')
  return s
 }

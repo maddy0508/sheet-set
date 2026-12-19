@@ -451,6 +451,7 @@ export async function updateCommercial(jobId:string,expectedRevision:number,comm
     const sourceCurrent=!!latest&&!!takeoff&&latest.takeoffId===takeoff.id&&latest.measurementId===roof?.id&&takeoff.measurementId===roof?.id&&profile?.revision===latest.profile.revision
     if(command.type==='record-issued'&&rows.some(r=>r.issued?.number.toLowerCase()===command.number.trim().toLowerCase()))throw Error('Invoice number already recorded on a job.')
     result=applyCommercial(state,command,{id:crypto.randomUUID(),at:new Date().toISOString(),context:{estimate:latest,customerName:customer.name,address:property.address,business:business.result?.details??blankBusinessSettings().details,sourceCurrent}})
+    if(command.type==='payment'&&rows.some(r=>r.id!==jobId&&r.payments.some(p=>p.reference.toLowerCase()===command.reference.trim().toLowerCase())))throw Error('Receipt reference belongs to another invoice. Check allocation before posting.')
     commercial.put(result)
    }catch(e){reason=e instanceof Error?e.message:reason;tx.abort()}
   }
@@ -632,6 +633,8 @@ export async function appendCommercialLocal(workspace:Workspace,expected:Commerc
     const validated=parseDerivedHistory(group,roofs.result as RoofMeasurementRevision[])
     parseCommercialHistory(remote,validated.estimates)
     if(remote.issued&&rows.some(r=>r.id!==remote.id&&r.issued?.number.toLowerCase()===remote.issued?.number.toLowerCase()))return
+    const references=new Set(remote.payments.map(p=>p.reference.toLowerCase()))
+    if(rows.some(r=>r.id!==remote.id&&r.payments.some(p=>references.has(p.reference.toLowerCase()))))return
     store.put(remote);applied=true
    }catch{tx.abort()}
   }

@@ -38,3 +38,17 @@ test('only exact prefix histories converge, without merging competing payment re
  const revised=step(q,{type:'quote',estimateId:id(2),scope:'New scope',reviewed:true})
  assert.equal(planCommercialSync(a,revised),'hold')
 })
+test('receipt corrections are append-only and reject repeat, wrong allocation and altered cents',()=>{
+ const reverse={type:'reverse' as const,paymentId:paid.payments[0]!.id,reason:'Wrong bank reference'}
+ const corrected=step(paid,reverse)
+ assert.deepEqual(parseCommercialHistory(corrected,[estimate!]),corrected)
+ assert.equal(corrected.payments[1]!.amountCents,-3000)
+ assert.throws(()=>step(corrected,reverse))
+ assert.throws(()=>step(paid,{...reverse,paymentId:'another-job'}))
+ assert.throws(()=>step(paid,{...reverse,reason:' '}))
+ const changed=structuredClone(corrected)
+ changed.payments[1]!.amountCents=-2999
+ assert.throws(()=>parseCommercialHistory(changed,[estimate!]))
+ assert.equal(planCommercialSync(paid,corrected),'pull')
+ assert.equal(planCommercialSync(corrected,corrected),'match')
+})

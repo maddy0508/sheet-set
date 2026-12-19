@@ -34,6 +34,7 @@ export async function disposableDatabase(){
   end $$`)
   await db.query((await readFile('tests/database/bootstrap.sql','utf8')).replace(/^create role .*;\n/gm,''))
   const migrations=(await readdir('supabase/migrations')).filter(n=>n.endsWith('.sql')).sort()
+  const later=migrations.splice(migrations.indexOf('20261218190000_job_change_cursor.sql')+1)
   const pending=migrations.pop()
   if(pending!=='20261218190000_job_change_cursor.sql')throw Error('Update rehearsal baseline for new migrations')
   const restrict=migrations.find(n=>n.includes('restrict_rls_event'))
@@ -46,6 +47,7 @@ export async function disposableDatabase(){
   await sql('supabase/migrations/'+pending)
   await sql('tests/database/cursor-upgrade-check.sql')
   console.log('Populated migration, disposable rollback and forward reapply passed:',(await db.query('show server_version')).rows[0].server_version)
+  for(const name of later)await sql('supabase/migrations/'+name)
   const rpc=async(name,body)=>{
    const signature=signatures[name]
    if(!signature)throw Error('Unapproved trial RPC '+name)

@@ -4,9 +4,9 @@ export type CommercialContext={estimate?:EstimateRevision;customerName:string;ad
 export type QuoteSnapshot={id:string;revision:number;createdAt:string;estimate:EstimateRevision;customerName:string;address:string;business:BusinessSnapshot;scope:string}
 export type Acceptance={quoteId:string;reference:string;recordedAt:string}
 export type InvoiceDraft={id:string;quoteId:string;createdAt:string;quote:QuoteSnapshot}
-export type Payment={id:string;amountCents:number;reference:string;receivedDate:string;recordedAt:string}
+export type Payment={reversalOf?:string;reason?:string;id:string;amountCents:number;reference:string;receivedDate:string;recordedAt:string}
 export type CommercialState={id:string;revision:number;quotes:QuoteSnapshot[];acceptance?:Acceptance;invoice?:InvoiceDraft;issued?:{number:string;recordedAt:string};payments:Payment[]}
-export type CommercialCommand={type:'quote';estimateId:string;scope:string;reviewed:boolean}|{type:'accept';quoteId:string;reference:string}|{type:'invoice'}|{type:'record-issued';number:string}|{type:'payment';amountCents:number;reference:string;receivedDate:string}
+export type CommercialCommand={type:'quote';estimateId:string;scope:string;reviewed:boolean}|{type:'accept';quoteId:string;reference:string}|{type:'invoice'}|{type:'record-issued';number:string}|{type:'reverse';paymentId:string;reason:string}|{type:'payment';amountCents:number;reference:string;receivedDate:string}
 export const emptyCommercial=(jobId:string):CommercialState=>({id:jobId,revision:0,quotes:[],payments:[]})
 function required(value:string,max:number,label:string){if(typeof value!=='string'||!value.trim()||value.trim().length>max)throw Error(label+' is required (maximum '+max+' characters).');return value.trim()}
 function date(value:string){if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value)throw Error('Enter a valid received date.');return value}
@@ -43,9 +43,19 @@ export function applyCommercial(state:CommercialState,command:CommercialCommand,
   if(!state.invoice||state.issued)throw Error('An invoice draft with no recorded issue is required.')
   return {...next,issued:{number:required(command.number,100,'External invoice number'),recordedAt:at}}
  }
+ case 'reverse':{
+  const original=state.payments.find(p=>p.id===command.paymentId)
+  if(!state.issued||!original||original.reversalOf)throw Error('Select a posted receipt on this invoice.')
+  if(state.payments.some(p=>p.reversalOf===original.id))throw Error('Payment already reversed.')
+  const reason=required(command.reason,240,'Correction reason')
+  const reference='Reversal '+original.id
+  if(state.payments.some(p=>p.reference.toLowerCase()===reference.toLowerCase()))throw Error('Duplicate reversal reference.')
+  return {...next,payments:[...state.payments,{id,reversalOf:original.id,reason,reference,amountCents:-original.amountCents,receivedDate:date(at.slice(0,10)),recordedAt:at}]}
+ }
  case 'payment':{
   if(!state.invoice||!state.issued)throw Error('Record the externally issued invoice first.')
   const amountCents=positive(command.amountCents),reference=required(command.reference,240,'Unique payment reference')
+  if(/^reversal /i.test(reference))throw Error('Reserved reversal reference.')
   if(state.payments.some(p=>p.reference.toLowerCase()===reference.toLowerCase()))throw Error('Payment reference already recorded.')
   if(amountCents>invoiceBalance(state).balanceCents)throw Error('Payment exceeds outstanding invoice balance.')
   return {...next,payments:[...state.payments,{id,amountCents,reference,receivedDate:date(command.receivedDate),recordedAt:at}]}
