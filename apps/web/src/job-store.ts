@@ -363,7 +363,7 @@ export async function listTakeoffs(jobId:string):Promise<TakeoffRevision[]>{
   return (req.result as TakeoffRevision[]).filter(row=>row.jobId===jobId).sort((a,b)=>b.revision-a.revision)
  }finally{db.close()}
 }
-export async function saveTakeoff(jobId:string,measurement:RoofMeasurementRevision,expectedRevision:number,settings:TakeoffSettings):Promise<TakeoffRevision>{
+export async function saveTakeoff(jobId:string,measurement:RoofMeasurementRevision,expectedRevision:number,settings:TakeoffSettings,expectedRelease:string|undefined):Promise<TakeoffRevision>{
  const result=deriveRoofTakeoff(measurement.planes??[{vertices:measurement.vertices,pitchCentidegrees:measurement.pitchCentidegrees}],settings)
  if(!result||measurement.jobId!==jobId)throw Error('Complete saved roof geometry is required.')
  const record:TakeoffRevision={id:crypto.randomUUID(),jobId,measurementId:measurement.id,measurementRevision:measurement.revision,revision:expectedRevision+1,createdAt:new Date().toISOString(),settings:{...settings},result,status:'draft',algorithm:'convex-strip-v1'}
@@ -379,10 +379,11 @@ export async function saveTakeoff(jobId:string,measurement:RoofMeasurementRevisi
    const revision=(history.result as TakeoffRevision[]).filter(r=>r.jobId===jobId).reduce((n,r)=>Math.max(n,r.revision),0)
    if(!job.result||latest?.id!==measurement.id||revision!==expectedRevision){conflict=true;tx.abort();return}
    const release=(links.result as Release[]).filter(r=>r.id.startsWith('release:')&&r.jobId===jobId&&r.roof.id===latest.id).sort((a,b)=>b.revision-a.revision)[0]
+   if(release?.id!==expectedRelease){conflict=true;tx.abort();return}
    if(release)meta.add({id:'takeoff-release:'+record.id,releaseId:release.id})
    takeoffs.add(record)
   }
-  try{await completion}catch(error){if(conflict)throw Error('Roof or takeoff revision changed. Reopen the job before saving.');throw error}
+  try{await completion}catch(error){if(conflict)throw Error('Roof, release or takeoff revision changed. Reopen the job before saving.');throw error}
   return record
  }finally{db.close()}
 }

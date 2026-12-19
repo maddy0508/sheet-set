@@ -26,3 +26,26 @@ test('proposal, incomplete plane, self-intersection and incomplete review cannot
  assert.throws(()=>releaseMeasurement(roof,{...review,confirmed:false},1,at),/job check/)
  assert.throws(()=>releaseMeasurement(roof,{...review,toleranceMm:1},1,at),/exceeds/)
 })
+
+import {emptyBackup,sealBackup,openBackup,validateBackupData} from './backup.ts'
+import {deriveRoofTakeoff} from './roof-takeoff.ts'
+test('encrypted recovery verifies the release model and its exact takeoff link',async()=>{
+ const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
+ const data=emptyBackup(),jobId=id(3)
+ data.customers.push({id:id(1),name:'Fixture'})
+ data.properties.push({id:id(2),address:'Fixture road'})
+ data.jobs.push({id:jobId,customerId:id(1),propertyId:id(2),status:'draft',createdAt:at,notes:''})
+ const source={...roof,id:id(4),jobId}
+ data.roofMeasurements.push(source)
+ const snapshot=releaseMeasurement(source,review,1,at)
+ const settings={coverWidthMm:762,blankAllowanceMm:50,cappingAllowanceBasisPoints:500}
+ data.takeoffs.push({id:id(5),jobId,measurementId:source.id,measurementRevision:1,revision:1,status:'draft',createdAt:at,algorithm:'convex-strip-v1',settings,result:deriveRoofTakeoff([p],settings)})
+ data.syncMeta.push(snapshot,{id:'takeoff-release:'+id(5),releaseId:snapshot.id})
+ const pass='fixture-recovery-secret'
+ const restored=await openBackup(await sealBackup(data,pass),pass)
+ assert.deepEqual(restored.syncMeta,data.syncMeta)
+ restored.syncMeta[1]!.releaseId='release:missing'
+ await assert.rejects(validateBackupData(restored),/takeoff release link/)
+ snapshot.model!.planes[0]![0]!.z++
+ await assert.rejects(validateBackupData(data),/Invalid measurement release/)
+})

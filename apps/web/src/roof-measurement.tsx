@@ -31,7 +31,9 @@ function Drawing({planes,totals,selected}:{planes:RoofPlane[];totals:RoofTotals;
   {totals.edges.filter(e=>e.planes.length===2).map((e,i)=><line key={i} x1={x(e.a.x)} y1={y(e.a.y)} x2={x(e.b.x)} y2={y(e.b.y)} stroke="#fff" strokeDasharray="4 3" strokeWidth="1.5"/>)}
  </svg>
 }
+import type {Release} from '../../../packages/jobs/measurement-release.ts'
 export function RoofMeasurement({jobId,onDirty,runRoofAi}:{jobId:string;onDirty:(dirty:boolean)=>void;runRoofAi?:HostedOutline}){
+ const [release,setRelease]=useState<Release>()
  const [history,setHistory]=useState<RoofMeasurementRevision[]|null>(null)
  const [inputs,setInputs]=useState<Input[]>([blank()])
  const [selected,setSelected]=useState(0)
@@ -105,8 +107,8 @@ export function RoofMeasurement({jobId,onDirty,runRoofAi}:{jobId:string;onDirty:
    </fieldset>
    <p className="muted">Not for manufacture. Use Sync jobs in a connected workspace to transfer saved geometry. Automatic draft edge classification and stock layout require complete 3D geometry.</p>
   </>}
-  {latest&&<MeasurementRelease key={latest.id} roof={latest} dirty={dirty||busy||freshness!=='current'}/>}
-  <AutomaticTakeoff jobId={jobId} measurement={latest} geometryDirty={dirty||busy||freshness!=='current'}/>
+  {latest&&<MeasurementRelease onRelease={setRelease} key={latest.id} roof={latest} dirty={dirty||busy||freshness!=='current'}/>}
+  <AutomaticTakeoff releaseId={release?.roof.id===latest?.id?release?.id:undefined} jobId={jobId} measurement={latest} geometryDirty={dirty||busy||freshness!=='current'}/>
   <DraftTakeoff/>
  </section>
 }

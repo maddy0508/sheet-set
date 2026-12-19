@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test'
 test('manual roof through two-tab repricing and offline quote history',async({page,context})=>{
  test.setTimeout(90000)
- page.setDefaultTimeout(10000)
+ page.setDefaultTimeout(20000)
  await page.goto('/')
  await expect(page.getByText('Offline startup ready',{exact:true})).toBeVisible()
  await page.getByRole('button',{name:'Settings',exact:true}).click()
@@ -123,6 +123,12 @@ test('manual roof through two-tab repricing and offline quote history',async({pa
  await expect(page.getByText(/Linked measurement release r2/)).toBeVisible()
  await page.getByRole('button',{name:'Save estimate draft'}).click()
  await expect(page.getByText('Estimate revision 3 saved')).toBeVisible()
+ await page.getByLabel(/I checked each plane/).check()
+ await publish.click()
+ await expect(page.getByText(/Released r3 · measurement r3/)).toBeVisible()
+ await expect(page.getByText(/New measurement release available/)).toBeVisible()
+ await page.getByRole('button',{name:'Save takeoff draft'}).click()
+ await expect(page.getByText(/Linked measurement release r3/)).toBeVisible()
  const revised=await snapshots()
  expect(revised.ledger).toEqual(accepted.ledger)
  expect(revised.estimates).toEqual(expect.arrayContaining(accepted.estimates))

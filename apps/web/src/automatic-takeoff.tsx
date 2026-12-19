@@ -17,7 +17,7 @@ function Layout({result}:{result:RoofTakeoff}){
  {result.edges.map((e,i)=><line key={i} x1={x(e.a.x)} y1={y(e.a.y)} x2={x(e.b.x)} y2={y(e.b.y)} stroke={e.kind==='valley'?'#9eb5d1':e.kind==='ridge'||e.kind==='hip'?'#fff':'#1fb6c9'} strokeDasharray={e.kind==='unknown'||e.kind==='transition'?'3 2':undefined} strokeWidth="1.3"/>)}
  </svg>
 }
-export function AutomaticTakeoff({jobId,measurement,geometryDirty}:{jobId:string;measurement?:RoofMeasurementRevision;geometryDirty:boolean}){
+export function AutomaticTakeoff({jobId,measurement,geometryDirty,releaseId}:{releaseId?:string;jobId:string;measurement?:RoofMeasurementRevision;geometryDirty:boolean}){
  const [history,setHistory]=useState<TakeoffRevision[]|null>(null),[cover,setCover]=useState(''),[allowance,setAllowance]=useState('50'),[lap,setLap]=useState('5')
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
  const [profiles,setProfiles]=useState<MaterialProfile[]>([])
@@ -59,7 +59,8 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty}:{jobId:string
    result=deriveRoofTakeoff(measurement.planes??[{vertices:measurement.vertices,pitchCentidegrees:measurement.pitchCentidegrees}],settings)
   }catch(cause){validation=cause instanceof Error?cause.message:'Takeoff unavailable.'}
  }
- const same=!!saved&&!!settings&&saved.settings.coverWidthMm===settings.coverWidthMm&&saved.settings.blankAllowanceMm===settings.blankAllowanceMm&&saved.settings.cappingAllowanceBasisPoints===settings.cappingAllowanceBasisPoints
+ const needsLink=!!saved&&!!releaseId&&link!==releaseId
+ const same=!needsLink&&!!saved&&!!settings&&saved.settings.coverWidthMm===settings.coverWidthMm&&saved.settings.blankAllowanceMm===settings.blankAllowanceMm&&saved.settings.cappingAllowanceBasisPoints===settings.cappingAllowanceBasisPoints
  async function downloadSummary(){
   if(!measurement||!same||!saved||geometryDirty||running.current)return
   running.current=true;setBusy(true);setError('');setMessage('')
@@ -79,7 +80,7 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty}:{jobId:string
  async function save(){
   if(!measurement||geometryDirty||!settings||!result||!history||running.current)return
   running.current=true;setBusy(true);setError('');setMessage('')
-  try{const next=await saveTakeoff(jobId,measurement,history[0]?.revision??0,settings);setHistory([next,...history]);setMessage('Takeoff saved for measurement revision '+measurement.revision)}
+  try{const next=await saveTakeoff(jobId,measurement,history[0]?.revision??0,settings,releaseId);setHistory([next,...history]);setMessage('Takeoff saved for measurement revision '+measurement.revision)}
   catch(cause){setError(cause instanceof Error?cause.message:'Could not save takeoff.')}
   finally{running.current=false;setBusy(false)}
  }
@@ -102,6 +103,7 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty}:{jobId:string
  <h3>Derived edge lengths</h3><dl>{Object.entries(result.edgeTotalsMm).map(([kind,length])=><div key={kind}><dt>{kind}</dt><dd>{metres(length)}</dd></div>)}</dl>
  <p className="muted">Unknown and transition edges require operator classification. Eave length is geometric only; gutters, flashings, valley materials, fasteners, minimum pitch, laps and profile constraints are not inferred.</p>
  <details><summary>Stock blank schedule</summary>{result.planes.map(p=><section key={p.planeIndex}><h4>Plane {p.planeIndex+1}</h4><ol>{p.sheets.map(s=><li key={s.number}>{s.lengthMm} mm</li>)}</ol></section>)}</details></>}
+ {needsLink&&<p>New measurement release available. Save a new takeoff revision to use it.</p>}
  <button className="primary" type="button" disabled={!result||geometryDirty||same} onClick={()=>void save()}>Save takeoff draft</button>
  {saved&&<><button type="button" disabled={!result||geometryDirty||!same} onClick={()=>void downloadSummary()}>Download draft material summary</button>
  <p>Plain text includes job and revision IDs, geometry and stock lengths. Keep the file private.</p></>}
