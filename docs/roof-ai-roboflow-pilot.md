@@ -35,3 +35,19 @@ Use zero-based row-major indices on identical crops. Replace truth with null whe
 ### Operator check before applying the outline
 
 Preview a candidate on the source image and explicitly confirm that it is the correct building for the job. The model score is not a building match or an accuracy claim. Switching candidates, editing the trace or replacing the result requires a fresh confirmation. If the result JSON changes, its earlier AI trace cannot be used as manual geometry: reselect a valid candidate or reject the trace and start clean. The original image and AI response remain linked when the reviewed draft is saved. Fixture-only verification does not qualify local aerial rights or model accuracy.
+
+### Offline regression and dataset preflight (MMM-304)
+
+The eight numeric cases in `fixtures/roof-ai/selection-benchmark-synthetic.json` are constructed annotations/predictions, not model runs: adjacent roofs, tree occlusion, deep shadow, metal glare, no match, uncertain anchor, overlapping candidates and crop edge. Run the existing comparator:
+
+```sh
+node scripts/compare-roof-masks.mjs fixtures/roof-ai/selection-benchmark-synthetic.json
+node scripts/validate-roof-ai-dataset.mjs fixtures/roof-ai/synthetic-dataset-manifest.json
+npm test
+```
+
+Wrong-building and false-positive rows have no outline IoU. Report correct/wrong/missed counts over expected buildings, total abstentions (including missed targets), correct abstentions and unsafe proposals over required abstentions, then IoU only over correct-building outlines with its denominator. A safe rejection on an existing target is still a missed proposal, not necessarily an unsafe decision. The synthetic fixture and intentionally regressed CLI run test the evaluator, not performance or model selection.
+
+The dataset validator requires explicit synthetic/real mode, unique asset IDs, SHA-256 declarations, split assignments and group IDs for site, geographic block, capture and overlap. It rejects cross-split group/hash reuse and missing train/valid/test/blind splits. Real entries require exact source asset ID, capture date, CRS, positive GSD (mm/pixel), written terms reference, rights reviewer, review date and expiry (null only for confirmed no expiry). All rights must be explicitly true: commercial display, crop, original storage, cache, inference, evaluation, Roboflow upload, training, label retention and commercial derived geometry. Evaluation split entries require independently reviewed truth references. Unknown/denied rights block preflight.
+
+The preflight checks declared metadata only: it does not authenticate terms, read original imagery, verify hashes against bytes, establish geographic groups, validate calibration or approve external transfers. Review grouping and rights against the actual assets; keep site mappings, imagery and real manifests outside Git. A single approved pilot capture is not a four-split dataset. No model or cloud service is selected by these checks; separate explicit approval is still required to send or train. Pitch remains unknown without independent field or suitable 3D evidence. Manual tracing is fallback, not completion of the aerial/AI track.

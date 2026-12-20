@@ -17,7 +17,7 @@ function score(site:Site,result:Prediction){
  }
  validateMask(result,area)
  if(!site.truth)return {status:'false-positive',iou:null}
- if(site.truth.building!==result.building)return {status:'wrong-building',iou:0}
+ if(site.truth.building!==result.building)return {status:'wrong-building',iou:null}
  const expected=new Set(site.truth.pixels)
  const intersection=result.pixels.reduce((n,index)=>n+Number(expected.has(index)),0)
  return {status:'correct-building',iou:intersection/(expected.size+result.pixels.length-intersection)}
@@ -52,7 +52,7 @@ export function evaluatePair(sites:Site[],baseline:Run,candidate:Run){
   const expected=correct+wrong+missed,abstained=count('correct-abstention'),unsafe=count('false-positive')
   const overlap=results.filter(r=>r.status==='correct-building').reduce((sum,r)=>sum+r.iou!,0)
   return {expected,correct,wrong,missed,selectionAccuracy:expected?correct/expected:null,
-   expectedAbstentions:abstained+unsafe,correctAbstentions:abstained,unsafe,
+   totalAbstentions:missed+abstained,expectedAbstentions:abstained+unsafe,correctAbstentions:abstained,unsafe,
    outlineCases:correct,meanIoUOnCorrectBuilding:correct?overlap/correct:null}
  }
  return {baseline:baseline.model,candidate:candidate.model,metrics:{baseline:metrics('baseline'),candidate:metrics('candidate')},rows,regressions}
