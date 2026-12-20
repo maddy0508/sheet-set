@@ -65,6 +65,12 @@ export function MapsWorkspace({rows,initialJobId,online,onDirty,onOpenJob,onNewJ
  const [lat,setLat]=useState(''),[lng,setLng]=useState('')
  const generation=useRef(0)
  const latest=history?.[0]
+ const appliedLng=candidate?String(candidate.longitude):'',appliedLat=candidate?String(candidate.latitude):''
+ const coordinatesEdited=!!job&&(lng.trim()!==appliedLng||lat.trim()!==appliedLat)
+ const candidateChanged=!!job&&!!candidate&&(!latest||latest.jobAddress!==job.property.address||candidate.longitude!==latest.longitude||candidate.latitude!==latest.latitude||candidate.addressId!==latest.addressId||candidate.source!==latest.source||candidate.address!==latest.address)
+ const changed=coordinatesEdited||candidateChanged
+ function allowCoordinateReplacement(action:string){return !coordinatesEdited||window.confirm(action)}
+
  useEffect(()=>{
   const gen=++generation.current
   setCandidate(null);setPicking(false);setError('');setMessage('');setResults(null);setTruncated(false);setBusy(false);setLat('');setLng('');setHistory(null);setQuery(job?.property.address??'')
@@ -78,17 +84,19 @@ export function MapsWorkspace({rows,initialJobId,online,onDirty,onOpenJob,onNewJ
   if(!online||busy||!query.trim())return
   if(changed&&!window.confirm('Discard unconfirmed property location and search again?'))return
   const gen=generation.current
-  setBusy(true);setError('');setMessage('');setResults(null);setTruncated(false);setCandidate(null)
+  setBusy(true);setError('');setMessage('');setResults(null);setTruncated(false);setPicking(false)
+  // A failed or empty search must not erase the last confirmed point.
+  const confirmed=latest?.jobAddress===job?.property.address?latest:null
+  setCandidate(confirmed??null);setLng(confirmed?String(confirmed.longitude):'');setLat(confirmed?String(confirmed.latitude):'')
   try{const found=await searchAddress(query);if(generation.current===gen){setResults(found.candidates);setTruncated(found.truncated)}}catch(cause){if(generation.current===gen){reportFailure('address');setError(cause instanceof Error?cause.message:'Address search unavailable.')}}finally{if(generation.current===gen)setBusy(false)}
  }
  async function confirm(){
-  if(!job||!candidate||history===null||busy)return
+  if(!job||!candidate||history===null||busy||coordinatesEdited||!candidateChanged)return
   if(candidate.source==='gnaf-address'&&candidate.qualityCode==='review'&&!window.confirm('This search result is approximate. Have you checked that the selected address and point match the job?'))return
   const gen=generation.current
   setBusy(true);setSaving(true);setError('');setMessage('')
   try{const next=await savePropertyLocation(job.job.id,job.property.address,latest?.revision??0,candidate);if(generation.current===gen){setHistory([next,...history]);setCandidate(next);setMessage('Location revision '+next.revision+' saved on this device')}}catch(cause){if(generation.current===gen)setError(cause instanceof Error?cause.message:'Location could not be saved.')}finally{setSaving(false);if(generation.current===gen)setBusy(false)}
  }
- const changed=!!job&&!!candidate&&(!latest||latest.jobAddress!==job?.property.address||candidate.longitude!==latest.longitude||candidate.latitude!==latest.latitude||candidate.addressId!==latest.addressId||candidate.source!==latest.source||candidate.address!==latest.address)
  useEffect(()=>{onDirty(changed);return()=>onDirty(false)},[changed,onDirty])
  useEffect(()=>{if(!changed)return;const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=''};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[changed])
  const toolsToggle=<button className={job?'primary':'map-tools-toggle primary'} aria-expanded={toolsOpen} aria-controls="map-tools" onClick={()=>setToolsOpen(v=>!v)}>{toolsOpen?'Hide property tools':'Property tools'}</button>
@@ -99,7 +107,7 @@ export function MapsWorkspace({rows,initialJobId,online,onDirty,onOpenJob,onNewJ
     <div><input id="address-search" type="search" placeholder="Enter an Australian address" value={query} onChange={e=>{setQuery(e.target.value);setResults(null)}} disabled={busy}/><button type="submit" className="primary" disabled={!online||busy||!query.trim()}>Search</button></div>
    </form>
    {job&&<div className="map-capture-shortcuts"><p className="caption">Roof capture · {job.property.address}</p><div className="actions"><button disabled={saving} onClick={()=>onOpenJob(job,'manual')}>Trace manually</button><button disabled={saving} onClick={()=>onOpenJob(job,'image')}>Trace from imagery</button>{toolsToggle}</div></div>}
-   {results!==null&&<section className="map-search-results"><h3>Address candidates</h3>{truncated&&<p>Results limited. Refine the address.</p>}{!results.length?<p>No matching address. Refine the search or enter coordinates manually.</p>:<ul className="job-list">{results.map((value,i)=><li key={value.addressId+':'+i}><button className="job-row" onClick={()=>choose(value)}>{value.address}<span className={'match-quality '+(value.qualityCode==='exact'?'exact':'review')}>{value.qualityCode==='exact'?'Exact match':'Check address'}</span></button></li>)}</ul>}</section>}
+   {results!==null&&<section className="map-search-results"><h3>Address candidates</h3>{truncated&&<p>Results limited. Refine the address.</p>}{!results.length?<p>No matching address. Refine the search or enter coordinates manually.</p>:<ul className="job-list">{results.map((value,i)=><li key={value.addressId+':'+i}><button className="job-row" onClick={()=>{if(allowCoordinateReplacement('Replace the unapplied manual coordinates with this address result?'))choose(value)}}>{value.address}<span className={'match-quality '+(value.qualityCode==='exact'?'exact':'review')}>{value.qualityCode==='exact'?'Exact match':'Check address'}</span></button></li>)}</ul>}</section>}
    <details className="provider-credit"><summary>G-NAF / Open Land Fabric · CC BY 4.0</summary><p>{GNAF_ATTRIBUTION} {GNAF_MAIL_RESTRICTION} Only the search address is sent. <a href="https://openlandfabric.org/licence" target="_blank" rel="noreferrer">Licence</a></p></details>
    {error&&!toolsOpen&&<p role="alert">{error}</p>}
   </div>
@@ -110,12 +118,13 @@ export function MapsWorkspace({rows,initialJobId,online,onDirty,onOpenJob,onNewJ
    <label htmlFor="map-job">Map job</label><select id="map-job" value={selected} disabled={saving} onChange={e=>{if(changed&&!window.confirm('Discard unconfirmed property location?'))return;generation.current++;setSelected(e.target.value)}}><option value="">Choose job</option>{rows.map(row=><option key={row.job.id} value={row.job.id}>{row.property.address} · {row.customer.name}</option>)}</select>
    {job&&<><p className="storage-status">Job address: {job.property.address}</p>
     {latest&&latest.jobAddress!==job.property.address&&<p role="alert">Job address changed. Confirm a new location before using it.</p>}
-    <h3>Manual locator</h3><div className="field"><label htmlFor="map-lng">Longitude</label><input id="map-lng" value={lng} inputMode="decimal" onChange={e=>setLng(e.target.value)}/></div><div className="field"><label htmlFor="map-lat">Latitude</label><input id="map-lat" value={lat} inputMode="decimal" onChange={e=>setLat(e.target.value)}/></div>
-    <div className="actions"><button disabled={!lng.trim()||!lat.trim()||busy} onClick={()=>pick(Number(lng),Number(lat))}>Use manual coordinates</button><button disabled={!online||busy} onClick={()=>{setPicking(true);setToolsOpen(false)}}>Choose map pin</button></div>
+    <h3>Manual locator</h3><div className="field"><label htmlFor="map-lng">Longitude</label><input id="map-lng" disabled={saving||history===null} value={lng} inputMode="decimal" onChange={e=>setLng(e.target.value)}/></div><div className="field"><label htmlFor="map-lat">Latitude</label><input id="map-lat" disabled={saving||history===null} value={lat} inputMode="decimal" onChange={e=>setLat(e.target.value)}/></div>
+    {coordinatesEdited&&<p role="status">Use manual coordinates to apply these edits before confirming the property location.</p>}
+    <div className="actions"><button disabled={history===null||!lng.trim()||!lat.trim()||busy} onClick={()=>pick(Number(lng),Number(lat))}>Use manual coordinates</button><button disabled={!online||busy} onClick={()=>{if(!allowCoordinateReplacement('Replace the unapplied manual coordinates with a map pin?'))return;setPicking(true);setToolsOpen(false)}}>Choose map pin</button></div>
     {candidate&&<div className="panel locator-selection"><strong>Selected: {candidate.address}</strong><p>{candidate.latitude.toFixed(6)}, {candidate.longitude.toFixed(6)} · {candidate.source==='gnaf-address'?'National G-NAF address point':candidate.source==='vicmap-address'?'Historical address point':'Manual locator'}</p>{candidate.source==='gnaf-address'&&candidate.qualityCode==='review'&&<p role="alert">This is an approximate search match. Verify the selected address and map pin before confirming.</p>}<p>Locator only · not roof geometry.</p></div>}
     {latest&&latest.jobAddress===job.property.address&&<p>Confirmed location revision {latest.revision} · saved locally</p>}
     {error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
-    <div className="actions"><button disabled={busy} onClick={()=>onOpenJob(job)}>Open job measurements</button><button className="primary" disabled={!changed||busy||history===null} onClick={()=>void confirm()}>Confirm property location</button></div>
+    <div className="actions"><button disabled={busy} onClick={()=>onOpenJob(job)}>Open job measurements</button><button className="primary" disabled={!candidateChanged||coordinatesEdited||busy||history===null} onClick={()=>void confirm()}>Confirm property location</button></div>
    </>}
   </>}
   <p className="muted">Live aerial imagery is not configured. Work from a permitted local image or trace manually. The street map is for location only.</p>
