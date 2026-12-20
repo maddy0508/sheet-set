@@ -26,7 +26,7 @@ export function parseEvidenceManifest(raw:unknown):EvidenceManifest[]{
  if(new Set(rows.map(r=>r.id)).size!==rows.length)throw Error('Duplicate image evidence ID.')
  return rows
 }
-export function evidenceEqual(a:EvidenceManifest,b:EvidenceManifest):boolean{return keys.every(k=>a[k]===b[k])&&!!a.capture===!!b.capture&&(['providerImageId','capturedOn','horizontalAccuracyMm','limitations'] as const).every(k=>a.capture?.[k]===b.capture?.[k])}
+export function evidenceEqual(a:EvidenceManifest,b:EvidenceManifest):boolean{return keys.every(k=>a[k]===b[k])&&!!a.capture===!!b.capture&&(['providerImageId','capturedOn','horizontalAccuracyMm','limitations','externalAiUntil','localUseUntil'] as const).every(k=>a.capture?.[k]===b.capture?.[k])}
 async function validateBlob(blob:Blob,m:EvidenceManifest){
  if(blob.size!==m.sizeBytes||blob.type!==m.mimeType)throw Error('Image byte count or MIME type mismatch.')
  const bytes=await blob.arrayBuffer(),prefix=new Uint8Array(bytes,0,Math.min(bytes.byteLength,12))

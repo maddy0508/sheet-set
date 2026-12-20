@@ -1,0 +1,42 @@
+import {test,expect} from '@playwright/test'
+test.use({viewport:{width:390,height:844},isMobile:true,hasTouch:true})
+test('the real Echuca public archive overlays the one map without sending property data',async({page,context})=>{
+ const outbound:string[]=[]
+ await page.route('https://**/*',async route=>{
+  const url=route.request().url()
+  if(url.startsWith('https://tiles.openfreemap.org/')){
+   await route.fulfill({json:{version:8,sources:{},layers:[{id:'background',type:'background',paint:{'background-color':'#102028'}}]}})
+  }else{
+   outbound.push(url)
+   await route.abort()
+  }
+ })
+ await page.goto('/')
+ await expect(page.getByText('Offline startup ready',{exact:true})).toBeVisible()
+ await page.getByRole('button',{name:'New job',exact:true}).click()
+ await page.getByLabel('Customer name',{exact:true}).fill('Fictional job at public test site')
+ await page.getByLabel('Property address',{exact:true}).fill('Echuca Library public test')
+ await page.getByRole('button',{name:'Save job',exact:true}).click()
+ await page.getByRole('button',{name:'Locate property on map'}).click()
+ await expect(page.getByText('Optional historic aerial',{exact:true})).toHaveCount(0)
+ await page.getByLabel('Longitude',{exact:true}).fill('144.7492431202')
+ await page.getByLabel('Latitude',{exact:true}).fill('-36.1237462458')
+ await page.getByRole('button',{name:'Use manual coordinates'}).click()
+ await page.getByRole('button',{name:'Confirm property location'}).click()
+ await page.getByText('Optional historic aerial',{exact:true}).click()
+ await page.getByRole('button',{name:'Load 2015 archive aerial'}).click()
+ await expect(page.getByText('Archive aerial · October 2015 · display only',{exact:true})).toBeVisible()
+ await expect(page.getByRole('link',{name:'CC BY 3.0 AU',exact:true})).toHaveAttribute('href','https://creativecommons.org/licenses/by/3.0/au/')
+ await expect(page.locator('.maplibregl-canvas')).toHaveCount(1)
+ await page.getByRole('button',{name:'Trace from imagery',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'Roof measurement',exact:true})).toBeVisible()
+ await expect(page.getByLabel('Saved image evidence',{exact:true})).toHaveCount(0)
+ await expect(page.getByLabel('Plane vertices (mm)',{exact:true})).toHaveValue('')
+ await page.getByRole('button',{name:'Back to map',exact:true}).click()
+ await context.setOffline(true)
+ await page.evaluate(()=>window.dispatchEvent(new Event('offline')))
+ await expect(page.getByText('Archive aerial · October 2015 · display only',{exact:true})).toBeVisible()
+ await page.getByRole('button',{name:'Hide historic aerial',exact:true}).click()
+ await expect(page.getByText('Archive aerial · October 2015 · display only',{exact:true})).toHaveCount(0)
+ expect(outbound).toEqual([])
+})

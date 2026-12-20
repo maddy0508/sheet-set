@@ -8,6 +8,8 @@ import {listCommercialSummaries} from './job-store'
 import { prepareJob, prepareJobUpdate, duplicateCandidates } from '../../../packages/jobs/jobs'
 import type { JobErrors, JobInput, JobRecord, JobStatus } from '../../../packages/jobs/jobs'
 import {isUnacknowledged} from '../../../packages/jobs/sync.ts'
+import type {OutboxEntry} from '../../../packages/jobs/sync.ts'
+import {summarizeJobSync} from '../../../packages/jobs/sync-dashboard.ts'
 import { listJobs, saveJob, readDraft, writeDraft, updateJob, readOutbox } from './job-store'
 import {CommercialActions,OpenCommercial,JobChanged} from './commercial-actions'
 import {JobActivity} from './job-activity'
@@ -16,10 +18,12 @@ import { Settings } from './settings'
 import { RoofMeasurement } from './roof-measurement'
 
 import { AppAccess } from './app-access'
+import { UnfinishedWorkspace, useUnfinishedInput } from './unfinished-input'
 import type { ConnectedControls } from './app-access'
 import { useConnection } from './offline'
 import './styles.css'
 
+const GuidedDemo=lazy(()=>import('./guided-demo'))
 const MapsWorkspace=lazy(()=>import('./maps-workspace').then(module=>({default:module.MapsWorkspace})))
 
 const emptyInput: JobInput = { customerName: '', address: '', notes: '' }
@@ -27,14 +31,16 @@ const emptyInput: JobInput = { customerName: '', address: '', notes: '' }
 const statuses: JobStatus[] = ['draft', 'active', 'completed', 'archived']
 const statusLabel = (status: JobStatus) => status[0]!.toUpperCase() + status.slice(1)
 
-type Screen = { name: 'dashboard' | 'jobs' | 'maps' | 'settings' | 'new' } | { name: 'detail'; record: JobRecord; capture?: 'image'|'manual'; commercial?:boolean|{kind:'quote'|'invoice';reference:string} }
+type Screen = { name: 'dashboard' | 'jobs' | 'maps' | 'settings' | 'new' | 'practice' } | { name: 'detail'; record: JobRecord; capture?: 'image'|'manual'; sampleLocationId?:string; commercial?:boolean|{kind:'quote'|'invoice';reference:string} }
 type Records = { state: 'loading' | 'error' } | { state: 'ready'; rows: JobRecord[] }
 
 function App({connected}:{connected?:ConnectedControls}) {
   const [settingsDirty, setSettingsDirty] = useState(false)
   const [measurementDirty,setMeasurementDirty]=useState(false)
   const [mapJobId,setMapJobId]=useState<string|null>(null)
-  const [mapDirty,setMapDirty]=useState(false)
+  const [mapLocationDirty,setMapLocationDirty]=useState(false)
+  const [mapRoofDirty,setMapRoofDirty]=useState(false)
+  const mapDirty=mapLocationDirty||mapRoofDirty
   const connection = useConnection()
   const [draft, setDraft] = useState<JobInput | null>(null)
   const [screen, setScreen] = useState<Screen>({ name: 'dashboard' })
@@ -57,14 +63,15 @@ function App({connected}:{connected?:ConnectedControls}) {
     return ()=>{active=false}
   },[screen.name,connected?.syncVersion,loadAttempt])
   const [sort, setSort] = useState<'newest' | 'oldest' | 'address'>('newest')
-  const [pendingCount, setPendingCount] = useState<number|null>(null)
-  const [conflictCount, setConflictCount] = useState(0)
-  const [jobPending, setJobPending] = useState<Record<string,number>>({})
+  const [pendingEntries,setPendingEntries]=useState<OutboxEntry[]|null>(null)
+  const pendingCount=pendingEntries?.length??null
+  const conflictCount=pendingEntries?.filter(entry=>entry.state==='conflict'||entry.state==='failed').length??0
+  const jobPending=summarizeJobSync(pendingEntries??[])
   useEffect(() => {
-    let active = true
-    readOutbox().then(snapshot => { if(active) {const pending=snapshot.entries.filter(isUnacknowledged);setPendingCount(pending.length);setConflictCount(pending.filter(entry=>entry.state==='conflict'||entry.state==='failed').length);const byJob:Record<string,number>={};for(const entry of pending){const id=entry.mutation.job.id;byJob[id]=(byJob[id]??0)+1}setJobPending(byJob)} }, () => {if(active) setPendingCount(null)})
-    return () => { active = false }
-  }, [records, connected?.syncVersion])
+    let active=true
+    readOutbox().then(snapshot=>{if(active)setPendingEntries(snapshot.entries.filter(isUnacknowledged))},()=>{if(active)setPendingEntries(null)})
+    return ()=>{active=false}
+  },[records,connected?.syncVersion])
   const heading = useRef<HTMLHeadingElement>(null)
   const restoreFocus = useRef(false)
 
@@ -84,13 +91,21 @@ function App({connected}:{connected?:ConnectedControls}) {
 
   const updateBlocked = (screen.name!=='jobs' && (screen.name!=='dashboard'||conflictCount>0)) || settingsDirty || measurementDirty || mapDirty || !!connected?.busy
   function confirmUpdateExit(){
-    return !connection.updateReady || window.confirm('Save any changes you want to keep first. Discard any remaining unsaved edits and leave this workspace?')
+    return !connection.updateReady || window.confirm(screen.name==='detail'
+      ? 'Save any other changes you want to keep first. Inputs marked as kept in this browser can be restored. Other unsaved changes will be lost. Leave this workspace?'
+      : 'Save any changes you want to keep first. Discard any remaining unsaved edits and leave this workspace?')
+  }
+
+  function confirmMapExit(){
+    if(!mapDirty)return true
+    if(mapLocationDirty&&mapRoofDirty)return window.confirm('Discard unconfirmed property location and leave the roof editor? Only manual roof inputs marked as kept in this browser can be restored.')
+    return window.confirm(mapLocationDirty?'Discard unconfirmed property location?':'Leave Maps? Only manual roof inputs marked as kept in this browser can be restored.')
   }
 
   function navigate(name: 'dashboard' | 'jobs' | 'maps' | 'settings') {
     if (name === screen.name) return
     if ((screen.name==='maps'||screen.name==='settings')&&connection.updateReady&&!confirmUpdateExit())return
-    if (!connection.updateReady && screen.name === 'maps' && mapDirty && !window.confirm('Discard unconfirmed property location?')) return
+    if (!connection.updateReady && screen.name === 'maps' && !confirmMapExit()) return
     if (!connection.updateReady && screen.name === 'settings' && settingsDirty && !window.confirm('Discard unsaved settings changes?')) return
     setSettingsDirty(false)
     setScreen({ name })
@@ -98,7 +113,7 @@ function App({connected}:{connected?:ConnectedControls}) {
 
   function returnToJobs() {
     if(screen.name==='detail'&&!confirmUpdateExit())return
-    if(!connection.updateReady&&measurementDirty&&!window.confirm('Discard unsaved measurement changes?'))return
+    if(!connection.updateReady&&measurementDirty&&!window.confirm('Leave this roof? Manual inputs marked as kept in this browser can be restored. Other unsaved edits will be lost.'))return
     setScreen({ name: 'jobs' })
   }
 
@@ -147,7 +162,7 @@ function App({connected}:{connected?:ConnectedControls}) {
             <button type="button" aria-current={screen.name === 'settings' ? 'page' : undefined} onClick={() => navigate('settings')}>Settings</button>
           </nav>}
           <div className="header-status">
-            <div className="connection" role="status"><span className={connection.online?'connection-indicator online':'connection-indicator offline'}>{connection.online?'Online':'Offline'}</span><span>{connection.shell}</span></div>
+            <div className="connection" role="status"><span className={connection.online?'connection-indicator online':'connection-indicator offline'}>{connection.reachability==='checking'?'Checking connection…':connection.online?'Online':'Offline'}</span><span>{connection.shell}</span></div>
             {(connection.updateReady||connection.restarting||connection.updateMessage)&&<section className="header-sync app-update" aria-label="Application update">
               <p role="status">{connection.restarting?'Restarting to update…':connection.updateReady?'Update ready':'Update not confirmed'}</p>
               {updateBlocked&&<p>Save or deliberately discard edits, then return to Jobs to restart.</p>}
@@ -165,17 +180,19 @@ function App({connected}:{connected?:ConnectedControls}) {
       </header>
       <main inert={connection.restarting} className={screen.name==='maps'?'map-screen':undefined}>
         {(screen.name==='jobs'||screen.name==='dashboard')&&lookup==='error'&&<p role="alert">Quote and invoice lookup unavailable. <button onClick={()=>retryLoad(n=>n+1)}>Retry lookup</button></p>}
-        {screen.name === 'maps' && <><h1 className="map-heading" ref={heading} tabIndex={-1}>Maps</h1><Suspense fallback={<p role="status">Loading Maps…</p>}><MapsWorkspace key={connected?.syncVersion??0} rows={rows} initialJobId={mapJobId} online={connection.online} onDirty={setMapDirty} onOpenJob={(record,capture)=>{if(mapDirty&&!window.confirm('Discard unconfirmed property location?'))return;setScreen({name:'detail',record,capture})}} onNewJob={()=>setScreen({name:'new'})}/></Suspense></>}
+        {screen.name === 'maps' && <><h1 className="map-heading" ref={heading} tabIndex={-1}>Maps</h1><Suspense fallback={<p role="status">Loading Maps…</p>}><MapsWorkspace key={connected?.syncVersion??0} rows={rows} initialJobId={mapJobId} online={connection.online} allowMapSample={!connected} onLocationDirty={setMapLocationDirty} onRoofDirty={setMapRoofDirty} runRoofAi={connected?.runRoofAi} onOpenJob={record=>{if(!confirmMapExit())return;setScreen({name:'detail',record})}} onNewJob={()=>setScreen({name:'new'})}/></Suspense></>}
         {screen.name === 'settings' && <><h1 className="section-title" ref={heading} tabIndex={-1}>Settings</h1><fieldset disabled={connected?.busy}><Settings key={connected?.syncVersion??0} connected={!!connected} onDirty={setSettingsDirty} /></fieldset></>}
+        {screen.name === 'practice'&&!connected&&<Suspense fallback={<p role="status">Loading fictional practice…</p>}><GuidedDemo onExit={()=>setScreen({name:'dashboard'})}/></Suspense>}
         {screen.name === 'dashboard' && <>
           <div className="page-heading"><h1 ref={heading} tabIndex={-1}>Dashboard</h1><button className="primary" disabled={records.state !== 'ready'} onClick={() => setScreen({ name: 'new' })}>{draft ? 'Resume draft' : 'New job'}</button></div>
+          {!connected&&<p><button type="button" onClick={()=>setScreen({name:'practice'})}>Try a fictional job</button></p>}
           <form className="panel search" onSubmit={event => {event.preventDefault(); setStatusFilter('all'); setShowArchived(false);resetDates(); setScreen({name:'jobs'})}}><label htmlFor="dashboard-search">Find a job</label><input id="dashboard-search" type="search" value={query} placeholder="Name, address, job, quote or invoice" onChange={e => setQuery(e.target.value)} /><button type="submit" disabled={records.state !== 'ready'}>Search jobs</button>{query.trim() && records.state === 'ready' && <ul className="job-list">{suggestions.map(({record,reason}) => <li key={record.job.id}><button type="button" className="job-row" onClick={() => setScreen({name:'detail',record})}>{record.property.address}<span className="customer">{record.customer.name}</span><span className="customer">{reason}</span></button>{documentLinks(record)}</li>)}</ul>}
           {query.trim()&&lookup==='ready'&&records.state==='ready'&&!suggestions.length&&<p role="status">No matching unarchived jobs. Check Jobs for archived records.</p>}</form>
           {records.state === 'loading' && <p role="status">Loading jobs…</p>}
           {records.state === 'error' && <div className="panel empty"><p role="alert">Jobs could not be loaded.</p><button onClick={() => { setRecords({state:'loading'}); retryLoad(n => n + 1) }}>Try again</button></div>}
           {records.state === 'ready' && <>
             <p className="storage-status">{connected ? 'Connected workspace · Job records sync' : 'Device records only · Server sync not connected'}{pendingCount !== null && <> · {pendingCount} pending changes</>}{conflictCount>0 && <> · {conflictCount} require review</>}</p>
-            {connected&&<ConflictReview workspace={connected.workspace} version={connected.syncVersion+loadAttempt} busy={connected.busy} onResolved={()=>retryLoad(n=>n+1)}/>}
+            {connected&&<ConflictReview workspace={connected.workspace} version={connected.syncVersion+loadAttempt} busy={connected.busy} online={connection.online} rows={rows} outbox={pendingEntries??[]} onSync={connected.sync} onOpen={record=>setScreen({name:'detail',record})} onResolved={()=>retryLoad(n=>n+1)}/>}
             <div className="metric-grid">{statuses.filter(status => status !== 'archived').map(status => <button key={status} className="panel metric" onClick={() => {setQuery('');setStatusFilter(status);setShowArchived(false);resetDates();setScreen({name:'jobs'})}}><span>{statusLabel(status)} jobs</span><strong>{rows.filter(row => row.job.status === status).length}</strong></button>)}</div>
             {lookup==='ready'&&<CommercialActions rows={visible} summaries={summaries} onOpen={record=>setScreen({name:'detail',record,commercial:true})}/>}
             <section className="panel"><h2 className="panel-title">Recent jobs</h2>{rows.filter(row => row.job.status !== 'archived').length === 0 ? <p className="empty">No jobs yet</p> : <ul className="job-list">{rows.filter(row => row.job.status !== 'archived').slice(0,5).map(record => <li key={record.job.id}><button className="job-row" onClick={() => setScreen({name:'detail',record})}><span><strong>{record.property.address}</strong><span className="customer">{record.customer.name}</span></span><span className="status">{statusLabel(record.job.status)}</span></button></li>)}</ul>}</section>
@@ -272,7 +289,7 @@ function App({connected}:{connected?:ConnectedControls}) {
             </div>
             <div className="panel detail">
               <p className="storage-status">Saved on this device</p>
-              <p>{!connected || pendingCount===null ? 'Pending server sync' : (jobPending[screen.record.job.id]??0)>0 ? 'Pending server sync' : 'Local job changes acknowledged'}</p>
+              <p>{!connected?'Device-only job. No server sync in this workspace.':pendingCount===null?'Sync status unavailable.':!jobPending.has(screen.record.job.id)?'Local job changes acknowledged':jobPending.get(screen.record.job.id)!.conflict||jobPending.get(screen.record.job.id)!.failed?'This job needs sync review. Open the Dashboard for next steps.':jobPending.get(screen.record.job.id)!.retry?'Changes retained. Retry sync when online.':'Pending server sync'}</p>
               <dl>
                 <div><dt>Job ID</dt><dd style={{overflowWrap:'anywhere'}}>{screen.record.job.id}</dd></div>
                 <div><dt>Customer name</dt><dd>{screen.record.customer.name}</dd></div>
@@ -281,8 +298,8 @@ function App({connected}:{connected?:ConnectedControls}) {
                 )}
               </dl>
             </div>
-            <div className="panel detail"><button onClick={()=>{if(!confirmUpdateExit()||(!connection.updateReady&&measurementDirty&&!window.confirm('Discard unsaved measurement changes?')))return;setMapJobId(screen.record.job.id);setScreen({name:'maps'})}}>Locate property on map</button></div>
-            <JobChanged.Provider value={record=>jobSaved(record,false)}><OpenCommercial.Provider value={screen.commercial??false}><RoofMeasurement key={screen.record.job.id} jobId={screen.record.job.id} onDirty={setMeasurementDirty} capture={screen.capture} online={connection.online} runRoofAi={connected?.runRoofAi} /></OpenCommercial.Provider></JobChanged.Provider>
+            <div className="panel detail"><button onClick={()=>{if(!confirmUpdateExit()||(!connection.updateReady&&measurementDirty&&!window.confirm('Leave this roof? Manual inputs marked as kept in this browser can be restored. Other unsaved edits will be lost.')))return;setMapJobId(screen.record.job.id);setScreen({name:'maps'})}}>Locate property on map</button></div>
+            <JobChanged.Provider value={record=>jobSaved(record,false)}><OpenCommercial.Provider value={screen.commercial??false}><RoofMeasurement key={screen.record.job.id} jobId={screen.record.job.id} onDirty={setMeasurementDirty} capture={screen.capture} sampleLocationId={screen.sampleLocationId} online={connection.online} runRoofAi={connected?.runRoofAi} /></OpenCommercial.Provider></JobChanged.Provider>
             <JobEditor key={screen.record.job.id + ':' + (screen.record.job.revision ?? 0)} record={screen.record} rows={rows} onSaved={record => jobSaved(record, false)} />
             <JobActivity key={'timeline:'+screen.record.job.id+":"+(screen.record.job.revision??0)} record={screen.record}/>
           </>
@@ -443,7 +460,8 @@ function JobForm({ initialInput, rows, onDraft, onSaved, onCancel }: {
 }
 
 function JobEditor({ record, rows, onSaved }: { record: JobRecord; rows: JobRecord[]; onSaved: (record: JobRecord) => void }) {
-  const [input, setInput] = useState<JobInput>({ customerName: record.customer.name, address: record.property.address, notes: record.job.notes })
+  const notesDraft=useUnfinishedInput(record.job.id,'job-notes',record.job.notes,12000)
+  const [input, setInput] = useState<JobInput>({ customerName: record.customer.name, address: record.property.address, notes: notesDraft.text })
   const [status, setStatus] = useState(record.job.status)
   const [fields,setFields]=useState<JobErrors>({})
   const [error, setError] = useState('')
@@ -470,6 +488,7 @@ function JobEditor({ record, rows, onSaved }: { record: JobRecord; rows: JobReco
     setError('')
     try {
       await updateJob(result.mutation)
+      notesDraft.clear()
       onSaved(result.mutation)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not update job.')
@@ -490,7 +509,9 @@ function JobEditor({ record, rows, onSaved }: { record: JobRecord; rows: JobReco
           aria-invalid={Boolean(fields.address)} aria-describedby={fields.address?'edit-address-error':undefined}
           onChange={e => {setFields({...fields,address:undefined});change({...input, address:e.target.value})}} />
           {fields.address&&<p className="error" id="edit-address-error" role="alert">{fields.address}</p>}</div>
-        <div className="field"><label htmlFor="edit-notes">Edit notes</label><textarea id="edit-notes" value={input.notes} onChange={e => change({...input, notes:e.target.value})} /></div>
+        <div className="field"><label htmlFor="edit-notes">Edit notes</label><textarea id="edit-notes" value={input.notes} onChange={e => {notesDraft.change(e.target.value);change({...input, notes:e.target.value})}} />
+          {notesDraft.pending&&<><p role="status">{notesDraft.recovered?'Recovered unsaved job notes. Review before saving.':'Unfinished job notes kept in this browser only.'}</p><button type="button" onClick={()=>{notesDraft.discard();change({...input,notes:record.job.notes})}}>Discard unfinished job notes</button></>}
+          {notesDraft.unavailable&&<p role="status">Browser recovery unavailable for these notes. Save before closing.</p>}</div>
         <div className="field"><label htmlFor="edit-status">Job status</label><select id="edit-status" value={status} onChange={e => setStatus(e.target.value as JobStatus)}>{statuses.map(value => <option key={value} value={value}>{statusLabel(value)}</option>)}</select></div>
         {needsReview && <div><p>Other jobs at this address:</p><ul>{candidates.map(row => <li key={row.job.id}>{row.customer.name} — {row.property.address}</li>)}</ul><label><input type="checkbox" checked={reviewed} onChange={e => setReviewed(e.target.checked)} /> Keep these jobs separate</label></div>}
         {error && <p role="alert">{error}</p>}
@@ -504,4 +525,4 @@ function JobEditor({ record, rows, onSaved }: { record: JobRecord; rows: JobReco
 
 window.addEventListener('error',()=>reportFailure('application'))
 window.addEventListener('unhandledrejection',()=>reportFailure('application'))
-createRoot(document.getElementById('root')!).render(<StrictMode><AppAccess render={connected=><App connected={connected}/>} /></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode><AppAccess render={connected=><UnfinishedWorkspace.Provider value={connected?.workspace??null}><App connected={connected}/></UnfinishedWorkspace.Provider>} /></StrictMode>)

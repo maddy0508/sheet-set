@@ -27,9 +27,9 @@ class PilotCrop(unittest.TestCase):
             displayAndMeasureAllowed=True, commercialAiAllowed=True, cloudUploadAllowed=True,
         )
 
-    def create(self, epsg=7855, transform=(300000, .025, 0, 5900000, 0, -.025), nodata=False):
+    def create(self, epsg=7855, transform=(300000, .025, 0, 5900000, 0, -.025), nodata=False, size=(540, 310)):
         ds = gdal.GetDriverByName("GTiff").Create(
-            str(self.source), 540, 310, 3, gdal.GDT_Byte, options=["PHOTOMETRIC=RGB"]
+            str(self.source), *size, 3, gdal.GDT_Byte, options=["PHOTOMETRIC=RGB"]
         )
         crs = osr.SpatialReference()
         crs.ImportFromEPSG(epsg)
@@ -37,7 +37,7 @@ class PilotCrop(unittest.TestCase):
         ds.SetGeoTransform(transform)
         for i in range(1, 4):
             b = ds.GetRasterBand(i)
-            b.WriteRaster(0, 0, 540, 310, bytes((x + 3*y + 17*i) % 256 for y in range(310) for x in range(540)))
+            b.WriteRaster(0, 0, *size, bytes((x + 3*y + 17*i) % 256 for y in range(size[1]) for x in range(size[0])))
             if nodata:
                 b.SetNoDataValue(0)
         ds = None
@@ -128,6 +128,55 @@ class PilotCrop(unittest.TestCase):
             self.crop(width=500)
         with self.assertRaisesRegex(ValueError, "nodata"):
             self.crop()
+
+    def test_identical_mga_crops_map_to_different_zones(self):
+        expected = [(141.00002223, -36.14474515), (141.00008893, -36.14474515),
+                    (141.00008893, -36.14478121), (141.00002223, -36.14478121)]
+        target = self.root / "target.json"
+        for epsg, offset in ((7854, 0), (7855, 6)):
+            with self.subTest(epsg=epsg):
+                self.create(epsg, (500000, .1, 0, 6000000, 0, -.1), size=(100, 100))
+                target.write_text(json.dumps({"epsg": 7844, "longitude": 141.00005558 + offset, "latitude": -36.14476318}))
+                directory = self.root / str(epsg)
+                prepare(self.source, self.rights, 20, 30, 60, 40, directory, target)
+                footprint = json.loads((directory / "footprint.json").read_text())
+                self.assertEqual(footprint["native"], {"epsg": epsg, "corners": [
+                    [500002, 5999997], [500008, 5999997], [500008, 5999993], [500002, 5999993]
+                ]})
+                self.assertEqual(footprint["placement"], "target-inside-crop-not-roof-verified")
+                self.assertEqual(footprint["imageSha256"], sha(directory / "roof.png"))
+                self.assertEqual(footprint["sourceSha256"], sha(self.source))
+                self.assertEqual(footprint["displayOnly"]["epsg"], 4326)
+                self.assertEqual(footprint["gda2020"]["epsg"], 7844)
+                for actual, (lon, lat) in zip(footprint["gda2020"]["corners"], expected, strict=True):
+                    self.assertAlmostEqual(actual[0], lon + offset, places=7)
+                    self.assertAlmostEqual(actual[1], lat, places=7)
+
+    def test_wrong_zone_target_and_conflicting_crs_leave_no_crop(self):
+        self.create(7854, (500000, .1, 0, 6000000, 0, -.1), size=(100, 100))
+        target = self.root / "target.json"
+        target.write_text(json.dumps({"epsg": 7844, "longitude": 147.00005558, "latitude": -36.14476318}))
+        with self.assertRaisesRegex(ValueError, "outside the native crop"):
+            prepare(self.source, self.rights, 20, 30, 60, 40, self.out, target)
+        self.assertFalse(self.out.exists())
+        target.write_text(json.dumps({"epsg": 4326, "longitude": 141.00005558, "latitude": -36.14476318}))
+        with self.assertRaisesRegex(ValueError, "requires explicit GDA2020"):
+            prepare(self.source, self.rights, 20, 30, 60, 40, self.out, target)
+        self.assertFalse(self.out.exists())
+        self.rights.write_text(json.dumps({**self.declarations, "sourceEpsg": 7855}))
+        with self.assertRaisesRegex(ValueError, "Declared source CRS does not match"):
+            prepare(self.source, self.rights, 20, 30, 60, 40, self.out)
+        self.assertFalse(self.out.exists())
+
+    def test_preparation_cli_writes_bound_footprint_with_unknown_target(self):
+        self.create()
+        command = ["/usr/bin/python3", str(ROOT / "scripts/prepare_roof_pilot_crop.py"),
+                   str(self.source), str(self.rights), "120", "80", "400", "200", str(self.out)]
+        run = subprocess.run(command, capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        footprint = json.loads((self.out / "footprint.json").read_text())
+        self.assertEqual(footprint["placement"], "target-not-checked")
+        self.assertEqual(footprint["imageSha256"], sha(self.out / "roof.png"))
 
     def test_invalid_capture_declarations(self):
         for key, value, error in [

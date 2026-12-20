@@ -84,3 +84,45 @@ export function validateTopologyEdit(input:unknown,prior:readonly RoofMeasuremen
  const reproduced=replayTopology(revisionPlanes(source),edit.operations)
  if(!sameTopologyGeometry(reproduced,revisionPlanes(row)))throw Error('Topology operations do not reproduce the saved geometry.')
 }
+
+// Only use this check when a particular structure has an independently established
+// perimeter. measureRoof itself deliberately allows separate structures.
+export function validateRoofPerimeter(planes:readonly RoofPlane[],perimeter:PointMm[]):void{
+ const roof=measureRoof(planes),expected=measureRoof([{vertices:perimeter,pitchCentidegrees:null}])
+ const exterior=roof.edges.filter(e=>e.planes.length===1)
+ const vertices=[...perimeter,...exterior.flatMap(e=>[e.a,e.b])]
+ // Subdivide both boundaries at all collinear endpoints so a valid perimeter
+ // with additional conforming vertices still matches exactly.
+ const segments=(edges:typeof exterior)=>{
+  const parts=new Map<string,{count:number;plane:number}>()
+  for(const {a,b,planes} of edges){
+   const dx=b.x-a.x,dy=b.y-a.y
+   const unique=new Map<string,PointMm>()
+   for(const p of vertices){
+    if(cross(a,b,p)===0&&p.x>=Math.min(a.x,b.x)&&p.x<=Math.max(a.x,b.x)&&p.y>=Math.min(a.y,b.y)&&p.y<=Math.max(a.y,b.y))unique.set(p.x+','+p.y,p)
+   }
+   const points=[...unique.values()].sort((p,q)=>(p.x-q.x)*dx+(p.y-q.y)*dy)
+   for(let i=1;i<points.length;i++){
+    const key=[points[i-1]!,points[i]!].map(p=>p.x+','+p.y).sort().join('|')
+    const prior=parts.get(key)
+    parts.set(key,{count:(prior?.count??0)+1,plane:planes[0]!+1})
+   }
+  }
+  return parts
+ }
+ const drawn=segments(exterior),known=segments(expected.edges)
+ const mismatches=(a:typeof drawn,b:typeof known)=>[...a].filter(([key,seg])=>seg.count>(b.get(key)?.count??0))
+ const missing=mismatches(known,drawn)[0],extras=mismatches(drawn,known),extra=extras[0]
+ const difference=(Math.abs(signed(perimeter))-planes.reduce((sum,p)=>sum+Math.abs(signed(p.vertices)),0))/2
+ if(missing||extra||difference!==0){
+  const details=['Roof planes do not cover the supplied perimeter exactly.']
+  if(difference!==0)details.push(`Net plan area is ${Math.abs(difference)} mm² ${difference>0?'short of':'over'} the supplied perimeter.`)
+  const coordinates=(key:string)=>key.replace('|',' to ')
+  if(missing)details.push(`First unmatched reference boundary: ${coordinates(missing[0])} mm.`)
+  if(extra){
+   const affected=[...new Set(extras.map(([,segment])=>segment.plane))].sort((a,b)=>a-b)
+   details.push(`First unexpected drawn edge: plane ${extra[1].plane}, ${coordinates(extra[0])} mm. Review drawn planes: ${affected.join(', ')}.`)
+  }
+  throw Error(details.join(' '))
+ }
+}

@@ -1,0 +1,122 @@
+{
+  "units": "mm",
+  "outline": [
+    [
+      0,
+      0
+    ],
+    [
+      6000,
+      0
+    ],
+    [
+      6000,
+      3000
+    ],
+    [
+      3000,
+      3000
+    ],
+    [
+      3000,
+      6000
+    ],
+    [
+      0,
+      6000
+    ]
+  ],
+  "planes": [
+    {
+      "id": "A",
+      "polygon": [
+        [
+          0,
+          0
+        ],
+        [
+          6000,
+          0
+        ],
+        [
+          6000,
+          3000
+        ],
+        [
+          3000,
+          3000
+        ]
+      ],
+      "areaMm2": 13500000
+    },
+    {
+      "id": "B",
+      "polygon": [
+        [
+          0,
+          0
+        ],
+        [
+          3000,
+          3000
+        ],
+        [
+          3000,
+          6000
+        ],
+        [
+          0,
+          6000
+        ]
+      ],
+      "areaMm2": 13500000
+    }
+  ],
+  "sharedEdge": [
+    [
+      0,
+      0
+    ],
+    [
+      3000,
+      3000
+    ]
+  ],
+  "classification": "valley",
+  "classificationEvidence": "synthetic operator-confirmed topology; slope unknown",
+  "expectedAreaMm2": 27000000,
+  "projectedSharedLengthMm": 4243,
+  "slopingLengthMm": null,
+  "mutations": [
+    {
+      "plane": "B",
+      "replaceVertex": [
+        [
+          3000,
+          3000
+        ],
+        [
+          2900,
+          3000
+        ]
+      ],
+      "expected": "gap",
+      "areaMm2": 300000
+    },
+    {
+      "plane": "B",
+      "replaceVertex": [
+        [
+          3000,
+          3000
+        ],
+        [
+          3100,
+          3000
+        ]
+      ],
+      "expected": "overlap/outside",
+      "areaMm2": 300000
+    }
+  ]
+}

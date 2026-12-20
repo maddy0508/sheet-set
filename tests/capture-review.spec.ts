@@ -1,0 +1,83 @@
+import {expect,test,type Page} from '@playwright/test'
+import {createHash} from 'node:crypto'
+async function saveCapture(page:Page,name:string,crop:{size:[number,number];ring:[number,number][];scale:string},dates?:{external:string;local:string}){
+ const encoded=await page.evaluate(({size,ring})=>{const canvas=document.createElement('canvas');[canvas.width,canvas.height]=size;const ctx=canvas.getContext('2d')!;ctx.fillStyle='#345';ctx.fillRect(0,0,...size);ctx.fillStyle='#abc';ctx.fillRect(ring[0]![0],ring[0]![1],ring[2]![0]-ring[0]![0],ring[2]![1]-ring[0]![1]);return canvas.toDataURL('image/png').split(',')[1]!},crop)
+ const bytes=Buffer.from(encoded,'base64')
+ await page.getByLabel('Roof image file',{exact:true}).setInputFiles({name,mimeType:'image/png',buffer:bytes})
+ await page.getByLabel('Image source',{exact:true}).fill('Fictional crop')
+ await page.getByLabel('Image licence or permission',{exact:true}).fill('Generated fixture only')
+ await page.getByLabel('Ground scale (mm/pixel)',{exact:true}).fill(crop.scale)
+ if(dates){
+  const dateOptions=page.getByText('Optional imagery provenance',{exact:true})
+  if(!await page.getByLabel('External AI permission ends (UTC date)',{exact:true}).isVisible())await dateOptions.click()
+  await page.getByLabel('External AI permission ends (UTC date)',{exact:true}).fill(dates.external)
+  await page.getByLabel('Local imagery permission ends (UTC date)',{exact:true}).fill(dates.local)
+ }
+ await page.getByLabel('I confirm this is a calibrated orthorectified image and commercial display, storage and manual measurement are permitted.',{exact:true}).check()
+ await page.getByLabel(/source licence also explicitly permits/).check()
+ await page.getByRole('button',{name:'Save image evidence',exact:true}).click()
+ await expect(page.getByText('Image evidence saved on this device',{exact:true})).toBeVisible()
+ return createHash('sha256').update(bytes).digest('hex')
+}
+async function createJob(page:Page){
+ await page.goto('/')
+ await expect(page.getByText('Offline startup ready',{exact:true})).toBeVisible()
+ await page.getByRole('button',{name:'New job',exact:true}).click()
+ await page.getByLabel('Customer name',{exact:true}).fill('Capture review fixture')
+ await page.getByLabel('Property address',{exact:true}).fill('7 Test Road')
+ await page.getByRole('button',{name:'Save job',exact:true}).click()
+ await page.getByText('Calibrated image tracing',{exact:true}).click()
+}
+const oldCrop={size:[140,100] as [number,number],ring:[[20,20],[120,20],[120,80],[20,80]] as [number,number][],scale:'100'}
+const newCrop={size:[260,180] as [number,number],ring:[[20,30],[220,30],[220,150],[20,150]] as [number,number][],scale:'50'}
+function run(digest:string,crop=oldCrop){return JSON.stringify({schemaVersion:1,provider:'roboflow',model:'sam3/sam3_final',imageSha256:digest,widthPx:crop.size[0],heightPx:crop.size[1],response:{prompt_results:[{prompt_index:0,predictions:[{format:'polygon',confidence:.9,masks:[crop.ring]}]}]}})}
+test('a shifted and rescaled capture cannot inherit reviewed pixels and preserves the prior saved revision',async({page})=>{
+ await createJob(page)
+ const first=await saveCapture(page,'original.png',oldCrop)
+ await page.getByText('Import Roboflow roof candidates',{exact:true}).click()
+ await page.getByLabel('Roboflow pilot JSON',{exact:true}).fill(run(first))
+ await page.getByRole('button',{name:'Preview candidate 1 (90%)',exact:true}).click()
+ await page.getByLabel(/I checked that this outline/).check()
+ await page.getByRole('button',{name:'Use traced plane',exact:true}).click()
+ await page.getByRole('button',{name:'Save measurement draft'}).click()
+ await expect(page.getByText('Measurement revision 1 saved on this device',{exact:true})).toBeVisible()
+ const original=await page.getByLabel('Saved image evidence',{exact:true}).inputValue()
+ const second=await saveCapture(page,'replacement.png',newCrop)
+ expect(second).not.toBe(first)
+ await expect(page.getByLabel('Trace pixel vertices',{exact:true})).toHaveValue('')
+ await expect(page.getByRole('button',{name:'Use traced plane',exact:true})).toBeDisabled()
+ const json=page.getByLabel('Roboflow pilot JSON',{exact:true})
+ if(!await json.isVisible())await page.getByText('Import Roboflow roof candidates',{exact:true}).click()
+ await json.fill(run(first))
+ await expect(page.getByText('Outline run does not match the selected image or supported model.',{exact:true})).toBeVisible()
+ await expect(page.getByRole('button',{name:'Preview candidate 1 (90%)',exact:true})).toHaveCount(0)
+ await expect(page.getByText('60.00 m²',{exact:true}).first()).toBeVisible()
+ await json.fill(run(second,newCrop))
+ await page.getByRole('button',{name:'Preview candidate 1 (90%)',exact:true}).click()
+ await expect(page.getByRole('button',{name:'Use traced plane',exact:true})).toBeDisabled()
+ await expect(page.getByLabel(/I checked that this outline/)).not.toBeChecked()
+ page.once('dialog',dialog=>dialog.accept())
+ await page.getByLabel('Saved image evidence',{exact:true}).selectOption(original)
+ await expect(page.getByText(/Image: original.png/)).toBeVisible()
+})
+test('offline reopen distinguishes expired external permission from withheld local imagery',async({page,context})=>{
+ await page.clock.setFixedTime(new Date('2026-12-20T12:00:00Z'))
+ await createJob(page)
+ await saveCapture(page,'deadline.png',oldCrop,{external:'2026-12-21',local:'2026-12-22'})
+ await context.setOffline(true)
+ async function reopen(day:number){
+  await page.clock.setFixedTime(new Date(`2026-12-${day}T12:00:00Z`))
+  await page.reload()
+  await page.getByRole('searchbox').fill('Capture review fixture')
+  await page.locator('form.search').getByRole('button',{name:/7 Test Road/}).click()
+  await page.getByText('Calibrated image tracing',{exact:true}).click()
+ }
+ await reopen(21)
+ await expect(page.getByText(/External AI permission has expired/)).toBeVisible()
+ await expect(page.getByRole('img',{name:'Calibrated roof image and tracing overlay'})).toBeVisible()
+ await reopen(22)
+ await expect(page.getByText(/Local imagery permission has expired/)).toBeVisible()
+ await expect(page.getByRole('img',{name:'Calibrated roof image and tracing overlay'})).toHaveCount(0)
+ await expect(page.getByRole('link',{name:'Enter manual measurements'})).toBeVisible()
+ await expect(page.getByRole('button',{name:'Use traced plane',exact:true})).toHaveCount(0)
+})

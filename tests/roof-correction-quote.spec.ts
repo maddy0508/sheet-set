@@ -1,7 +1,12 @@
+import {readFile} from 'node:fs/promises'
+import {createHash} from 'node:crypto'
 import {test,expect} from '@playwright/test'
 test.use({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1})
-test('touch correction recalculates exact draft stock and quote without rewriting history',async({page,context})=>{
- test.setTimeout(90000);page.setDefaultTimeout(12000)
+test('touch correction recalculates exact draft stock and quote without rewriting history',async({page,context,browser})=>{
+ test.setTimeout(120000);page.setDefaultTimeout(12000)
+ await page.route('https://**/*',route=>route.abort())
+ await page.route('https://tiles.openfreemap.org/**',route=>route.fulfill({json:{version:8,sources:{},layers:[{id:'bg',type:'background',paint:{'background-color':'#123'}}]}}))
+ await page.route('https://openlandfabric.org/**',route=>route.fulfill({json:{spatialReference:{wkid:4326},candidates:[{address:'25 SYNTHETIC ROAD BENDIGO',attributes:{ParcelID:'fictional',Country:'AUS',NumberMatch:'exact',Addr_type:'PointAddress',Status:'M'},location:{x:144.28,y:-36.76},score:100}]}}))
  await page.goto('/')
  await expect(page.getByText('Offline startup ready',{exact:true})).toBeVisible()
  await page.getByRole('button',{name:'Settings',exact:true}).click()
@@ -19,6 +24,16 @@ test('touch correction recalculates exact draft stock and quote without rewritin
  await page.getByLabel('Customer name',{exact:true}).fill('Correction quote fixture')
  await page.getByLabel('Property address',{exact:true}).fill('25 Synthetic Road')
  await page.getByRole('button',{name:'Save job',exact:true}).click()
+ await page.getByRole('button',{name:'Locate property on map',exact:true}).click()
+ await page.getByRole('button',{name:'Search',exact:true}).click()
+ await page.getByRole('button',{name:/25 SYNTHETIC ROAD BENDIGO/}).click()
+ await page.getByRole('button',{name:'Confirm property location',exact:true}).click()
+ await expect(page.getByText('Location revision 1 saved on this device',{exact:true})).toBeVisible()
+ const mapCanvas=page.locator('.maplibregl-canvas')
+ await expect(mapCanvas).toHaveCount(1)
+ await mapCanvas.evaluate(el=>el.dataset.instance='address-to-roof')
+ await page.getByRole('button',{name:'Trace manually',exact:true}).click()
+ await expect(mapCanvas).toHaveAttribute('data-instance','address-to-roof')
  const vertices=page.getByLabel('Plane vertices (mm)',{exact:true})
  await vertices.fill('0,0\n10000,0\n10000,5000\n0,5000')
  await page.getByLabel('Pitch (degrees)',{exact:true}).fill('45')
@@ -37,6 +52,13 @@ test('touch correction recalculates exact draft stock and quote without rewritin
  }
  await saveRoof.click()
  await expect(page.getByText('Measurement revision 1 saved on this device',{exact:true})).toBeVisible()
+ await expect(mapCanvas).toHaveAttribute('data-instance','address-to-roof')
+ await page.getByRole('button',{name:'Open full job',exact:true}).click()
+ await expect(vertices).toHaveValue('0,0\n10000,0\n10000,5000\n0,5000')
+ await page.getByText('Calibrated image tracing',{exact:true}).click()
+ await page.getByRole('button',{name:'Load sample roof image',exact:true}).click()
+ await expect(page.getByText(/Image: synthetic-roof-a-v1/)).toBeVisible()
+
  await release();await expect(page.getByText(/Released r1 · measurement r1/)).toBeVisible()
  await page.getByText('Automatic roof takeoff',{exact:true}).click()
  await page.getByLabel('Use material profile',{exact:true}).selectOption({label:'Fixture profile'})
@@ -56,11 +78,19 @@ test('touch correction recalculates exact draft stock and quote without rewritin
  await page.getByLabel(/I have reviewed the geometry/).check()
  await saveQuote.click()
  await expect(page.getByText('Quote draft saved',{exact:true})).toBeVisible()
- const read=()=>page.evaluate(async()=>{
+ const read=(p=page)=>p.evaluate(async()=>{
   const db=await new Promise<IDBDatabase>((resolve,reject)=>{const r=indexedDB.open('sheet-set');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})
   const readStore=(store:string)=>new Promise<any[]>((resolve,reject)=>{const r=db.transaction(store).objectStore(store).getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})
   try{return {roofs:await readStore('roofMeasurements'),takeoffs:await readStore('takeoffs'),estimates:await readStore('estimates'),commercial:await readStore('commercial')}}finally{db.close()}
  })
+ const originalQuote=page.locator('summary').filter({hasText:/^Quote revision 1 · /}).locator('..')
+ await originalQuote.getByRole('button',{name:'Archive quote PDF',exact:true}).click()
+ const downloadQuote=async(p=page)=>{
+  const download=p.waitForEvent('download',{timeout:15000})
+  await p.getByRole('button',{name:'Retrieve archived quote PDF',exact:true}).click()
+  return readFile(await (await download).path())
+ }
+ const archived=await downloadQuote()
  const before=await read()
  expect(before.takeoffs[0].result).toMatchObject({sheetCount:14,totalSheetLengthMm:99708})
  expect(before.estimates[0].totalCents).toBe(124635)
@@ -119,7 +149,8 @@ test('touch correction recalculates exact draft stock and quote without rewritin
  // Concave draft is valid measurement geometry, but is outside the stock-layout contract.
  await vertices.fill('0,0\n10000,0\n3000,1000\n0,5000')
  await saveRoof.click();await expect(page.getByText('Measurement revision 3 saved on this device',{exact:true})).toBeVisible()
- await expect(page.getByText(/Automatic layout currently requires convex roof planes/)).toBeVisible()
+ await expect(page.getByRole('alert').filter({hasText:/Automatic layout currently requires convex roof planes/})).toBeVisible()
+ await expect(page.getByRole('region',{name:'Quantity verification'})).toContainText(/Plane 1: Automatic layout currently requires convex roof planes/)
  await expect(page.getByText('Ridge/hip capping estimate',{exact:true})).toHaveCount(0)
  await expect(page.getByText('Stock sheet count',{exact:true})).toHaveCount(0)
  await expect(saveTakeoff).toBeDisabled()
@@ -129,4 +160,44 @@ test('touch correction recalculates exact draft stock and quote without rewritin
  expect(blocked.takeoffs).toEqual(after.takeoffs)
  expect(blocked.estimates).toEqual(after.estimates)
  expect(blocked.commercial).toEqual(after.commercial)
+ const evidence=(p=page)=>p.evaluate(async()=>{
+  const db=await new Promise<IDBDatabase>((resolve,reject)=>{const r=indexedDB.open('sheet-set');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})
+  try{
+   const rows=await new Promise<Record<string,unknown>[]>((resolve,reject)=>{const r=db.transaction('imageEvidence').objectStore('imageEvidence').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})
+   return Promise.all(rows.map(async row=>({...row,blob:Array.from(new Uint8Array(await (row.blob as Blob).arrayBuffer()))})))
+  }finally{db.close()}
+ })
+ const originalEvidence=await evidence()
+ expect(originalEvidence).toHaveLength(1)
+ expect(originalEvidence[0]!.sha256).toBe(createHash('sha256').update(Buffer.from(originalEvidence[0]!.blob)).digest('hex'))
+ expect(originalEvidence[0]!.jobId).toBe(blocked.commercial[0].id)
+ await page.getByRole('button',{name:'← Jobs',exact:true}).click()
+ await page.getByRole('button',{name:'Settings',exact:true}).click()
+ const passphrase='synthetic-two-quote-backup'
+ await page.getByLabel('Backup passphrase (12+ characters)',{exact:true}).fill(passphrase)
+ const exportEvent=page.waitForEvent('download',{timeout:15000})
+ await page.getByRole('button',{name:'Export encrypted backup',exact:true}).click()
+ const bytes=await readFile(await (await exportEvent).path())
+ expect(bytes.toString()).not.toContain('Original synthetic scope')
+ const target=await browser.newContext()
+ try{
+  const restored=await target.newPage()
+  await restored.goto(page.url())
+  await restored.getByRole('button',{name:'Settings',exact:true}).click()
+  await restored.getByLabel('Restore backup file').setInputFiles({name:'synthetic.ssbackup',mimeType:'application/json',buffer:bytes})
+  await restored.getByLabel('Backup passphrase (12+ characters)',{exact:true}).fill(passphrase)
+  restored.once('dialog',d=>d.accept())
+  await restored.getByRole('button',{name:'Restore encrypted backup',exact:true}).click()
+  await expect(restored.getByRole('heading',{name:'Dashboard',exact:true})).toBeVisible()
+  expect(await evidence(restored)).toEqual(originalEvidence)
+  expect(await read(restored)).toEqual(blocked)
+  await restored.getByRole('searchbox').fill('Correction quote fixture')
+  await restored.locator('form.search').getByRole('button',{name:/25 Synthetic Road/}).click()
+  await restored.getByText('Automatic roof takeoff',{exact:true}).click()
+  await restored.getByText('Draft estimate',{exact:true}).click()
+  await restored.getByText('Quotes, invoices & payments',{exact:true}).click()
+  await restored.getByText(/^Quote revision 1 · /).click()
+  expect(await downloadQuote(restored)).toEqual(archived)
+ }finally{await target.close()}
+
 })

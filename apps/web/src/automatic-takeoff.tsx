@@ -1,3 +1,7 @@
+import {TakeoffDiagnostics} from './takeoff-diagnostics'
+import type {QuoteRepair} from './quote-repair'
+import {missingRoofInputs,type RoofInput} from '../../../packages/jobs/roof-3d.ts'
+import {MeasuredRuns} from './measured-runs'
 import {useEffect,useState,useRef} from 'react'
 import {deriveRoofTakeoff} from '../../../packages/jobs/roof-takeoff.ts'
 import type {RoofTakeoff,TakeoffRevision,TakeoffSettings} from '../../../packages/jobs/roof-takeoff.ts'
@@ -32,7 +36,7 @@ function Layout({result,pitches}:{result:RoofTakeoff;pitches:readonly (number|nu
   })}</ul>
  </section></>
 }
-export function AutomaticTakeoff({jobId,measurement,geometryDirty,releaseId}:{releaseId?:string;jobId:string;measurement?:RoofMeasurementRevision;geometryDirty:boolean}){
+export function AutomaticTakeoff({jobId,measurement,geometryDirty,releaseId,onEditPlane}:{onEditPlane:(plane:number,input:RoofInput)=>void;releaseId?:string;jobId:string;measurement?:RoofMeasurementRevision;geometryDirty:boolean}){
  const [history,setHistory]=useState<TakeoffRevision[]|null>(null),[cover,setCover]=useState(''),[allowance,setAllowance]=useState('50'),[lap,setLap]=useState('5')
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
  const [profiles,setProfiles]=useState<MaterialProfile[]>([])
@@ -73,16 +77,28 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty,releaseId}:{re
   )
   return()=>{active=false}
  },[saved?.id])
+ const planes=measurement?.planes??(measurement?[{vertices:measurement.vertices,pitchCentidegrees:measurement.pitchCentidegrees}]:[])
+ const labels:Record<RoofInput,string>={pitch:'pitch',fall:'fall direction',anchor:'first vertex elevation'}
+ const missing=missingRoofInputs(planes)
  let result:RoofTakeoff|null=null,settings:TakeoffSettings|null=null,validation=''
  if(measurement&&cover.trim()&&allowance.trim()&&lap.trim()){
   try{
    if(!/^\d+$/.test(cover.trim())||!/^\d+$/.test(allowance.trim())||!/^\d+(?:\.\d{1,2})?$/.test(lap.trim()))throw Error('Use whole millimetres and a percentage with at most two decimals.')
    settings={coverWidthMm:Number(cover),blankAllowanceMm:Number(allowance),cappingAllowanceBasisPoints:Math.round(Number(lap)*100)}
-   result=deriveRoofTakeoff(measurement.planes??[{vertices:measurement.vertices,pitchCentidegrees:measurement.pitchCentidegrees}],settings)
+   result=deriveRoofTakeoff(planes,settings)
   }catch(cause){validation=cause instanceof Error?cause.message:'Takeoff unavailable.'}
  }
  const needsLink=!!checked&&!checked.failed&&!!releaseId&&link!==releaseId
  const same=!needsLink&&!!saved&&!!settings&&saved.settings.coverWidthMm===settings.coverWidthMm&&saved.settings.blankAllowanceMm===settings.blankAllowanceMm&&saved.settings.cappingAllowanceBasisPoints===settings.cappingAllowanceBasisPoints
+ const takeoffRepair:QuoteRepair|undefined=geometryDirty
+  ?{message:'Save or discard the roof edits before updating this quote.',label:'Review roof measurement',target:'plane-vertices'}
+  :missing.length
+   ?{message:'The saved roof has missing measurements. Complete those before recalculating.',label:'Review missing measurements',target:'takeoff-missing-inputs'}
+   :staleWidth
+    ?{message:'The material profile cover width changed. Update the takeoff inputs and save a new takeoff.',label:'Review takeoff profile',target:'takeoff-profile'}
+    :!same
+     ?{message:'Save a takeoff for the current roof and stock settings before updating this estimate.',label:'Review roof takeoff',target:'job-stage-materials'}
+     :undefined
  async function downloadSummary(){
   if(!measurement||!same||!saved||geometryDirty||staleWidth||running.current)return
   running.current=true;setBusy(true);setError('');setMessage('')
@@ -122,7 +138,12 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty,releaseId}:{re
  <div className="field"><label htmlFor="auto-allowance">Stock blank allowance (mm)</label><input id="auto-allowance" inputMode="numeric" value={allowance} onChange={e=>{setAllowance(e.target.value);setMessage('')}}/></div>
  <div className="field"><label htmlFor="auto-lap">Ridge and hip capping allowance (%)</label><input id="auto-lap" inputMode="decimal" value={lap} onChange={e=>{setLap(e.target.value);setMessage('')}}/></div>
  {validation&&<p role="alert">{validation}</p>}
- {settings&&!validation&&!result&&<p>Complete pitch, fall direction and shared-datum elevations for every plane first.</p>}
+ {!validation&&missing.length>0&&<section aria-label="Missing roof measurements" id="takeoff-missing-inputs" tabIndex={-1}>
+  <p>Complete pitch, fall direction and shared-datum elevations for every plane first.</p>
+  <ul>{missing.map(({plane,missing:fields})=><li key={plane}>Plane {plane+1} is missing {fields.map(field=>labels[field]).join(', ')}. <button type="button" disabled={geometryDirty||busy}
+   onClick={()=>onEditPlane(plane,fields[0]!)}>Enter {labels[fields[0]!]} for plane {plane+1}</button></li>)}</ul>
+ </section>}
+ {settings&&!result&&<TakeoffDiagnostics roof={measurement} settings={settings}/>}
  {result&&history?.[0]&&history[0].measurementId!==measurement.id&&<p>Draft quantity change vs takeoff r{history[0].revision}: {result.sheetCount-history[0].result.sheetCount} sheets · {metres(result.totalSheetLengthMm-history[0].result.totalSheetLengthMm)} stock length. Uses current draft settings, not a replacement for the saved takeoff.</p>}
  {result&&<><Layout key={measurement.id} result={result} pitches={(measurement.planes??[measurement]).map(p=>p.pitchCentidegrees)}/><dl className="roof-results"><div><dt>Stock sheet count</dt><dd>{result.sheetCount} sheets</dd></div><div><dt>Total stock length</dt><dd>{metres(result.totalSheetLengthMm)}</dd></div><div><dt>Ridge/hip capping estimate</dt><dd>{metres(result.cappingEstimateMm)}</dd></div></dl>
  {(result.edgeTotalsMm.unknown>0||result.edgeTotalsMm.transition>0)&&<p role="alert">Incomplete edge classification. Capping includes only classified ridge and hip lengths. Unresolved edges are excluded.</p>}
@@ -142,7 +163,8 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty,releaseId}:{re
   <p>Linked measurement release r{link.split(':').at(-1)} · Device only. Not approved for manufacture.</p>:
   <p role="status">Measurement sign-off missing on this device for this takeoff. Sync transfers drafts and quotes without sign-offs. Not approved for manufacture.</p>}
  </>}
- <DraftEstimate jobId={jobId} takeoff={history?.[0]?.measurementId===measurement.id?history[0]:undefined} profiles={profiles} blocked={geometryDirty||staleWidth||!same||busy}/>
+ <MeasuredRuns key={measurement.id} roof={measurement} blocked={geometryDirty}/>
+ <DraftEstimate jobId={jobId} takeoff={history?.[0]?.measurementId===measurement.id?history[0]:undefined} profiles={profiles} blocked={geometryDirty||staleWidth||!same||busy} takeoffRepair={takeoffRepair}/>
  </>}
  {message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}
  </details>

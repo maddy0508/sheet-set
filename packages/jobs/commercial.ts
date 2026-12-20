@@ -43,6 +43,18 @@ export function closeBlockers(state:CommercialState,release:boolean,quote:boolea
  if(profitReview(state).costs===null)problems.push('Enter itemised costs.')
  return problems
 }
+export function closeoutChecklist(state:CommercialState){
+ return {balanceCents:state.issued?invoiceBalance(state).balanceCents:null,costsCents:profitReview(state).costs}
+}
+// Successful close events already preserve the pay count, source release and
+// archive hashes. Reconstruct the checklist from that event's ledger prefix,
+// never from the latest live balances or costs after reopening.
+export function savedCloseoutChecklist(state:CommercialState,id:string){
+ const review=state.review??[],index=review.findIndex(entry=>entry.id===id),event=review[index]
+ if(event?.type!=='close')return undefined
+ const snapshot={...state,review:review.slice(0,index),payments:state.payments.slice(0,event.paymentCount)}
+ return {...closeoutChecklist(snapshot),releaseId:event.releaseId,quoteHash:event.quoteHash,invoiceHash:event.invoiceHash,siteChecks:event.check}
+}
 export function applyCommercial(state:CommercialState,command:CommercialCommand,input:{id:string;at:string;context:CommercialContext}):CommercialState{
  const {id,at,context}=input
  const next={...state,revision:state.revision+1}

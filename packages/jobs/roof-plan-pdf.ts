@@ -1,6 +1,8 @@
 import {PDFDocument,PageSizes,StandardFonts,rgb} from 'pdf-lib'
 import type {RoofMeasurementRevision} from './roof-geometry.ts'
 import type {ImageEvidence} from './image-trace.ts'
+import {annotationMarksForRoof} from './roof-annotation-render.ts'
+import type {RoofAnnotationView} from './roof-annotation-render.ts'
 import {measureRoof} from './roof-model.ts'
 const pt=72/25.4
 const drawingWidth=480,drawingHeight=270
@@ -14,8 +16,9 @@ export function roofPlanScale(widthMm:number,heightMm:number){
  const barMm=[5,2,1,.5].map(n=>n*barMagnitude).find(n=>n<=maxBar)!
  return {denominator,pointsPerMm,barMm}
 }
-export async function renderDraftRoofPlan(row:RoofMeasurementRevision,image?:Pick<ImageEvidence,'id'|'jobId'|'sourceName'|'capture'|'micrometresPerPixel'>):Promise<Uint8Array>{
+export async function renderDraftRoofPlan(row:RoofMeasurementRevision,image?:Pick<ImageEvidence,'id'|'jobId'|'sourceName'|'capture'|'micrometresPerPixel'>,annotations?:RoofAnnotationView):Promise<Uint8Array>{
  const planes=row.planes??[{vertices:row.vertices,pitchCentidegrees:row.pitchCentidegrees}]
+ const marks=annotations?annotationMarksForRoof(row,annotations):[]
  const total=measureRoof(planes)
  const all=planes.flatMap(p=>p.vertices)
  const minX=Math.min(...all.map(p=>p.x)),maxX=Math.max(...all.map(p=>p.x)),minY=Math.min(...all.map(p=>p.y)),maxY=Math.max(...all.map(p=>p.y))
@@ -63,16 +66,45 @@ export async function renderDraftRoofPlan(row:RoofMeasurementRevision,image?:Pic
   const label='P'+(i+1)
   text(label,x(centre.x)-bold.widthOfTextAtSize(label,9)/2,y(centre.y),9,true)
  }
+ const plotted=new Set<string>()
+ for(const mark of marks){
+  if(!mark.plot||mark.points.some(p=>p.x<minX||p.x>maxX||p.y<minY||p.y>maxY))continue
+  if(mark.kind==='skylight'&&mark.points.length===1){
+   const a=mark.points[0]!
+   page.drawCircle({x:x(a.x),y:y(a.y),size:2.5,borderColor:muted,borderWidth:1.4})
+  }
+  const count=mark.kind==='skylight'&&mark.points.length===1?0:mark.kind==='skylight'?mark.points.length:mark.points.length-1
+  for(let j=0;j<count;j++){
+   const a=mark.points[j]!,b=mark.points[(j+1)%mark.points.length]!
+   page.drawLine({start:{x:x(a.x),y:y(a.y)},end:{x:x(b.x),y:y(b.y)},color:muted,thickness:1.4,...(mark.dash.length?{dashArray:[...mark.dash]}:{})})
+  }
+  const a=mark.points[0]!,label=mark.ref+' '+mark.code+' r'+mark.source.revision
+  text(label,Math.min(x(a.x)+3,page.getWidth()-36-font.widthOfTextAtSize(label,8)),y(a.y)+3,8,true)
+  plotted.add(mark.ref)
+ }
  const barX=36,barY=346,barWidth=scale.barMm*scale.pointsPerMm
  page.drawLine({start:{x:barX,y:barY},end:{x:barX+barWidth,y:barY},thickness:2,color:ink})
  for(const bx of [barX,barX+barWidth])page.drawLine({start:{x:bx,y:barY-4},end:{x:bx,y:barY+4},thickness:1,color:ink})
  text('0',barX,332,9);text(scale.barMm+' mm',barX+barWidth,332,9)
- text('Scale 1:'+scale.denominator+' at actual A4 size (100%). Check the scale bar if resized.',36,315,9)
+ text('Scale 1:'+scale.denominator+' at actual A4 size (100%). Bar must measure '+scale.barMm/scale.denominator+' mm on paper.',36,315,9)
  text('Solid: exterior | dashed: shared plan edge | P: plane reference',36,301,9)
  let cursor=278
  function line(value:string,heavy=false){
   if(cursor<49){page=pdf.addPage(PageSizes.A4);pageNumber++;header();cursor=700}
   text(value,36,cursor,10,heavy);cursor-=15
+ }
+ if(annotations){
+  line('Draft annotations - selected revision '+row.revision,true)
+  if(!marks.length)line('No annotations saved for this revision.')
+  for(const mark of marks){
+   line(mark.ref+' '+mark.kind+' | '+mark.text+' | Source revision '+mark.source.revision+(plotted.has(mark.ref)?'':' | Not plotted'))
+   let label='Label: '+mark.label.replace(/[^ -~]/g,'?')
+   while(label.length){
+    let end=label.length
+    while(end>1&&font.widthOfTextAtSize(label.slice(0,end),10)>page.getWidth()-72)end--
+    line(label.slice(0,end));label=label.slice(end)
+   }
+  }
  }
  line('Horizontal boundary dimensions (mm)',true)
  if(row.topologyEdit)line('Topology edit from revision '+row.topologyEdit.sourceRevision+': '+row.topologyEdit.operations.length+' recorded operation(s)')

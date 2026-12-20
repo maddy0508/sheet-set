@@ -50,9 +50,11 @@ export function PdfArchive({state,quote,kind}:{state:CommercialState;quote:Quote
   setBusy(true);setError('')
   try{
    if(!row){
+    // The button can be stale if another tab archived the same revision.
+    const existing=await readPdf(id)
+    if(existing){await verifyArchive(state,existing);setRow(existing);return}
     const next=await render(state,quote,kind)
-    await storePdf(state,next)
-    setRow(next)
+    setRow(await storePdf(state,next))
    }else{
     await verifyArchive(state,row)
     const link=document.createElement('a')

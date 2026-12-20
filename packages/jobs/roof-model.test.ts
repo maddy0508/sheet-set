@@ -57,3 +57,26 @@ test('contained polygon with all vertices on the parent boundary is rejected',()
  const outer=[{x:0,y:0},{x:2000,y:0},{x:3000,y:1000},{x:2000,y:2000},{x:0,y:2000},{x:-1000,y:1000}]
  assert.throws(()=>measureRoof([plane(outer),plane([outer[0]!,outer[2]!,outer[4]!])]))
 })
+
+
+test('handoff gable keeps aggregate slope unknown and hip edges stay projected',()=>{
+ const gable=measureRoof([plane(rect(0,0,10000,3000),3000),plane(rect(0,3000,10000,3000),null)])
+ assert.deepEqual(gable.measurements.map(p=>[p.planAreaMm2,p.surfaceAreaMm2]),[[30_000_000,34_641_016],[30_000_000,null]])
+ assert.equal(gable.planAreaMm2,60_000_000)
+ assert.equal(gable.surfaceAreaMm2,null)
+ assert.equal(gable.exteriorPerimeterMm,32_000)
+ assert.deepEqual(gable.edges.filter(e=>e.planes.length===2).map(e=>e.lengthMm),[10_000])
+
+ const input=[
+  [[0,0],[10000,0],[7000,3000],[3000,3000]],
+  [[0,6000],[3000,3000],[7000,3000],[10000,6000]],
+  [[0,0],[3000,3000],[0,6000]],
+  [[10000,0],[10000,6000],[7000,3000]],
+ ]
+ const hip=measureRoof(input.map(vertices=>plane(vertices.map(([x,y])=>({x:x!,y:y!})),null)))
+ assert.deepEqual(hip.measurements.map(p=>p.planAreaMm2),[21_000_000,21_000_000,9_000_000,9_000_000])
+ assert.equal(hip.planAreaMm2,60_000_000)
+ assert.equal(hip.surfaceAreaMm2,null)
+ assert.equal(hip.exteriorPerimeterMm,32_000)
+ assert.deepEqual(hip.edges.filter(e=>e.planes.length===2).map(e=>e.lengthMm).sort((a,b)=>a-b),[4_000,4_243,4_243,4_243,4_243])
+})

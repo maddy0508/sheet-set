@@ -10,6 +10,7 @@ test('two independent browser sessions use real PostgreSQL RPCs, recover conflic
  const contexts:BrowserContext[]=[]
  const pageReads:{device:string;after:string;rows:any[]}[]=[]
  const lost=new Set<string>();const replays:string[]=[]
+ let cutAfterMutation:string|undefined,connectionCut=false
  const headers={'access-control-allow-origin':'*','access-control-allow-headers':'apikey,authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'}
  async function device(label:string,phone=false){
   const ctx=await browser.newContext({baseURL:'http://127.0.0.1:4175',viewport:phone?{width:390,height:844}:{width:1280,height:900}})
@@ -21,6 +22,7 @@ test('two independent browser sessions use real PostgreSQL RPCs, recover conflic
    if(url.hostname==='tiles.openfreemap.org')return route.fulfill({headers,json:{version:8,sources:{},layers:[{id:'background',type:'background',paint:{'background-color':'#102028'}}]}})
    if(url.hostname==='openlandfabric.org')return route.fulfill({headers,json:{spatialReference:{wkid:4326},candidates:[{address:'5 ESTIMATE ROAD',attributes:{ParcelID:'fixture',Country:'AUS',NumberMatch:'exact',Addr_type:'PointAddress',Status:'M'},location:{x:144.28,y:-36.76},score:100}]}})
    if(url.origin!==trialOrigin)return route.abort()
+   if(label==='B'&&connectionCut)return route.abort('internetdisconnected')
    const body=req.postDataJSON()??{}
    if(url.pathname==='/auth/v1/token'){
     expect(body).toEqual({email:'fixture@example.test',password:'fixture-password'})
@@ -32,6 +34,11 @@ test('two independent browser sessions use real PostgreSQL RPCs, recover conflic
    const name=url.pathname.split('/').at(-1)!
    try{
     const result=await db.rpc(name,body)
+    if(label==='B'&&name==='apply_job_mutation'&&cutAfterMutation&&body.p_mutation?.id===cutAfterMutation&&result.status==='applied'){
+     // The server transaction committed, but the connection cuts before this response arrives.
+     cutAfterMutation=undefined;connectionCut=true
+     return route.abort('internetdisconnected')
+    }
     if(name==='read_job_page')pageReads.push({device:label,after:body.p_after,rows:result})
     if(name==='put_commercial_history'&&result.status==='applied'){
      const kind=body.p_history.payments.at(-1)?.reversalOf?'reversal':body.p_history.payments.length?'payment':body.p_history.issued?'invoice':null
@@ -135,7 +142,17 @@ test('two independent browser sessions use real PostgreSQL RPCs, recover conflic
   await p.getByText('Automatic roof takeoff',{exact:true}).click();await p.getByLabel('Use material profile',{exact:true}).selectOption({label:'Fixture profile'})
   await button(p,'Save takeoff draft').click();await expect(p.getByText('Takeoff saved for measurement revision 1',{exact:true})).toBeVisible()
   await p.getByText('Draft estimate',{exact:true}).click();await p.getByLabel('Estimate material profile',{exact:true}).selectOption({label:'Fixture profile'})
-  await p.getByLabel('Tax treatment',{exact:true}).selectOption('none');await button(p,'Save estimate draft').click()
+  await p.getByLabel('Tax treatment',{exact:true}).selectOption('none')
+  await button(p,'Add manual charge').click()
+  await p.getByLabel('Item 1 category',{exact:true}).selectOption('labour')
+  await p.getByLabel('Item 1 description',{exact:true}).fill('Fixture partial labour')
+  await p.getByLabel('Item 1 hours',{exact:true}).fill('1.25')
+  await p.getByLabel('Item 1 rate ($/hour)',{exact:true}).fill('85.01')
+  await button(p,'Add manual charge').click()
+  await p.getByLabel('Item 2 category',{exact:true}).selectOption('discount')
+  await p.getByLabel('Item 2 description',{exact:true}).fill('Fixture matching credit')
+  await p.getByLabel('Item 2 amount ($)',{exact:true}).fill('106.26')
+  await button(p,'Save estimate draft').click()
   await expect(p.getByText('Estimate revision 1 saved',{exact:true})).toBeVisible()
   await p.getByText('Quotes, invoices & payments',{exact:true}).click()
   await p.getByLabel('Reviewed quote scope',{exact:true}).fill('Synthetic trial scope')
@@ -173,6 +190,10 @@ test('two independent browser sessions use real PostgreSQL RPCs, recover conflic
   expect(roof.source).toBe('manual-field')
   expect(takeoff).toMatchObject({measurementId:roof.id,result:{sheetCount:14,totalSheetLengthMm:99708}})
   expect(estimate).toMatchObject({measurementId:roof.id,takeoffId:takeoff.id,totalCents:124635})
+  expect(estimate.lines.slice(-2)).toEqual([
+   expect.objectContaining({chargeKind:'labour',quantity:1.25,unitRateCents:8501,amountCents:10626}),
+   expect.objectContaining({chargeKind:'discount',amountCents:-10626})
+  ])
   expect(quote.estimate).toEqual(estimate)
   expect(signed).toEqual([
    expect.objectContaining({id:'release:'+roof.jobId+':1',roof,review:expect.objectContaining({operator:'Operator A'})}),
@@ -444,6 +465,30 @@ test('two independent browser sessions use real PostgreSQL RPCs, recover conflic
   await expect(a.p.getByText('Recorded invoice TRIAL-001',{exact:true})).toBeVisible()
   expect(await retrieve(a.p,'quote')).toEqual(quoteHash)
   expect(await retrieve(a.p,'invoice')).toEqual(invoiceHash)
+  await open(b.p)
+  const beforeCut=await serverJob()
+  await b.ctx.setOffline(true)
+  await edit(b.p,'First queued edit before connection loss')
+  await edit(b.p,'Second queued edit before connection loss')
+  const interrupted=(await pending()).sort((x,y)=>x.mutation.expectedRevision-y.mutation.expectedRevision)
+  expect(interrupted.map(row=>row.mutation.expectedRevision)).toEqual([beforeCut.revision,beforeCut.revision+1])
+  expect(await serverJob()).toEqual(beforeCut)
+  await b.ctx.setOffline(false)
+  cutAfterMutation=interrupted[0].mutation.id
+  await sync(b.p,false)
+  expect(connectionCut).toBe(true)
+  expect(await serverJob()).toMatchObject({notes:'First queued edit before connection loss',revision:beforeCut.revision+1})
+  const deferred=(await pending()).find(row=>row.id===interrupted[0].id)
+  expect(deferred).toMatchObject({attempts:1,nextAttemptAt:expect.any(Number)})
+  expect((await pending()).map(row=>row.id).sort()).toEqual(interrupted.map(row=>row.id).sort())
+  expect(await db.rpc('read_commercial_histories')).toEqual(commercial)
+  connectionCut=false
+  await expect.poll(()=>Date.now()>=deferred!.nextAttemptAt).toBe(true)
+  await sync(b.p);await sync(b.p)
+  expect(await pending()).toEqual([])
+  expect(await serverJob()).toMatchObject({notes:'Second queued edit before connection loss',revision:beforeCut.revision+2})
+  expect(await db.rpc('read_commercial_histories')).toEqual(commercial)
+  console.log('Dropped first acknowledgement, resumed both queued updates and preserved the paid ledger')
   for(const field of ['quote','invoice'])expect((await db.raceNumbers(commercial[0],field)).sort()).toEqual(['applied','conflict'])
   console.log('Concurrent SQL quote and invoice number conflicts and exact PDF restore passed')
   console.log('Independent browser sessions, real PostgreSQL RPCs, conflict, invoice/payment replay and owner-bound restore passed')

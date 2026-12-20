@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {buildEstimate,parseRate,validateProfile} from './estimate.ts'
+import {buildEstimate,parseLabourHours,parseRate,validateProfile} from './estimate.ts'
 const profile={id:'p1',revision:1,name:'Fixture profile',coverWidthMm:762,sheetRateCents:1250,cappingRateCents:900}
 const takeoff={id:'t1',jobId:'j1',measurementId:'m1',measurementRevision:1,revision:1,createdAt:'2026-12-18',status:'draft' as const,algorithm:'convex-strip-v1' as const,settings:{coverWidthMm:762,blankAllowanceMm:50,cappingAllowanceBasisPoints:500},result:{sheetCount:14,totalSheetLengthMm:99708,cappingEstimateMm:10500,edges:[],edgeTotalsMm:{ridge:10000,hip:0,valley:0,eave:10000,rake:5000,transition:0,unknown:1000},planes:[]}}
 test('estimate uses exact source quantities and rounds each line once in integer cents',()=>{
@@ -59,4 +59,19 @@ test('invalid charge categories and discounts that exceed material and other cha
  assert.throws(()=>buildEstimate(takeoff,profile,[{kind:'unsupported' as never,description:'Adjustment',quantity:1,unitRateCents:500}],'none'),/Unknown manual charge category/)
  assert.throws(()=>buildEstimate(takeoff,profile,[{kind:'surcharge',description:'Adjustment',quantity:2,unitRateCents:500}],'none'),/fixed amount/)
  assert.throws(()=>buildEstimate(takeoff,profile,[{kind:'discount',description:'Adjustment',quantity:1,unitRateCents:134086}],'none'),/exceed/)
+})
+
+
+test('partial labour hours round once without altering historical whole-hour estimates',()=>{
+ assert.equal(parseLabourHours('1.25'),1.25)
+ assert.equal(parseLabourHours('0.50'),0.5)
+ for(const bad of ['','0','-1','1.234','1e2','100000.01'])assert.throws(()=>parseLabourHours(bad))
+ const legacy=buildEstimate(takeoff,profile,[{kind:'labour',description:'Hours',quantity:2,unitRateCents:8501}],'none')
+ const partial=buildEstimate(takeoff,profile,[{kind:'labour',description:'Hours',quantity:1.25,unitRateCents:8501}],'none')
+ assert.equal(legacy.lines.at(-1)?.amountCents,17002)
+ assert.equal(partial.lines.at(-1)?.amountCents,10626)
+ assert.equal(partial.lines.at(-1)?.quantity,1.25)
+ assert.throws(()=>buildEstimate(takeoff,profile,[{kind:'overhead',description:'Site overhead',quantity:1.25,unitRateCents:8501}],'none'))
+ const halfCent=buildEstimate(takeoff,profile,[{kind:'labour',description:'Hours',quantity:.5,unitRateCents:8501}],'none')
+ assert.equal(halfCent.lines.at(-1)?.amountCents,4251)
 })

@@ -1,3 +1,9 @@
+import {verifyPlaneDecision,type PlaneDecision} from './plane-review-history.ts'
+import {imageUseStatus} from './image-trace.ts'
+import {verifyRoofFeaturesRevision} from './roof-features.ts'
+import type {RoofFeaturesRevision} from './roof-features.ts'
+import {verifyMeasuredRunsRevision} from './measured-runs.ts'
+import type {MeasuredRunsRevision} from './measured-runs.ts'
 import {verifyFieldCheck} from './geometry-review.ts'
 import type {FieldCheck} from './geometry-review.ts'
 import {verifyArchive} from './document-archive.ts'
@@ -122,6 +128,28 @@ export async function validateBackupData(input:unknown):Promise<BackupData>{
    if(!takeoff||!release||takeoff.measurementId!==release.roof.id||takeoff.jobId!==release.jobId)throw Error('Invalid takeoff release link.')
    continue
   }
+  if(row.id.startsWith('plane-review:')){
+   const decision=row as unknown as PlaneDecision
+   const roof=data.roofMeasurements.find(r=>r.id===decision.roofId) as unknown as RoofMeasurementRevision|undefined
+   if(!roof)throw Error('Orphan roof plane decision.')
+   const prior=data.syncMeta.find(r=>r.id==='plane-review:'+decision.roofId+':'+decision.plane+':'+(decision.sequence-1)) as unknown as PlaneDecision|undefined
+   verifyPlaneDecision(roof,decision,prior)
+   continue
+  }
+  if(row.id.startsWith('roof-features:')){
+   const features=row as unknown as RoofFeaturesRevision
+   const roof=data.roofMeasurements.find(r=>r.id===features.roofId) as unknown as RoofMeasurementRevision|undefined
+   if(!roof||(features.revision>1&&!data.syncMeta.some(r=>r.id==='roof-features:'+features.jobId+':'+(features.revision-1))))throw Error('Orphan roof feature revision.')
+   verifyRoofFeaturesRevision(roof,features,features.removal?data.syncMeta.find(r=>r.id==='roof-features:'+features.jobId+':'+(features.revision-1)) as unknown as RoofFeaturesRevision|undefined:undefined)
+   continue
+  }
+  if(row.id.startsWith('measured-runs:')){
+   const runs=row as unknown as MeasuredRunsRevision
+   const roof=data.roofMeasurements.find(r=>r.id===runs.roofId) as unknown as RoofMeasurementRevision|undefined
+   if(!roof||(runs.revision>1&&!data.syncMeta.some(r=>r.id==='measured-runs:'+runs.jobId+':'+(runs.revision-1))))throw Error('Orphan measured runs revision.')
+   verifyMeasuredRunsRevision(roof,runs)
+   continue
+  }
   if(row.id.startsWith('field-check:')){
    const check=row as unknown as FieldCheck
    const roof=data.roofMeasurements.find(r=>r.id===check.roofId) as unknown as RoofMeasurementRevision|undefined
@@ -155,6 +183,7 @@ async function key(password:string,salt:Uint8Array<ArrayBuffer>){
  return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])
 }
 export async function sealBackup(data:BackupData,password:string):Promise<string>{
+ if(data.imageEvidence.some(row=>!imageUseStatus(row as unknown as ImageEvidence).local))throw Error('Backup not created: local imagery permission has expired for one or more captures. Existing records were not changed.')
  await validateBackupData(data)
  const packed={...data,imageEvidence:await Promise.all(data.imageEvidence.map(async row=>{
   const evidence=row as unknown as ImageEvidence,metadata=await describeEvidence(evidence),chunks:string[]=[]

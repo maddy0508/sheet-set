@@ -1,3 +1,4 @@
+import {useReachability} from './reachability.ts'
 /// <reference types="vite/client" />
 import {reportFailure,clearDiagnostics} from './diagnostics'
 import { useEffect, useRef, useState } from 'react'
@@ -40,13 +41,8 @@ function HostedAccess({render}:{render:(controls:ConnectedControls)=>ReactNode})
   const [busy,setBusy]=useState(false)
   const [message,setMessage]=useState('')
   const [syncVersion,setSyncVersion]=useState(0)
-  const [online,setOnline]=useState(navigator.onLine)
-  useEffect(()=>{
-    const update=()=>setOnline(navigator.onLine)
-    window.addEventListener('online',update)
-    window.addEventListener('offline',update)
-    return ()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update)}
-  },[])
+  const reachability=useReachability()
+  const online=reachability==='online'
   const running=useRef(false)
   const operation=useRef(0)
   const current=session??candidate
@@ -64,7 +60,7 @@ function HostedAccess({render}:{render:(controls:ConnectedControls)=>ReactNode})
   },[current])
   async function signIn(event:FormEvent<HTMLFormElement>){
     event.preventDefault()
-    if(running.current||!navigator.onLine)return
+    if(running.current||!online||!navigator.onLine)return
     const form=event.currentTarget
     const values=new FormData(form)
     const email=String(values.get('email')??''), password=String(values.get('password')??'')
@@ -107,7 +103,7 @@ function HostedAccess({render}:{render:(controls:ConnectedControls)=>ReactNode})
     finally{setBusy(false);running.current=false}
   }
   async function sync(){
-    if(!session||running.current||!navigator.onLine||session.expiresAt<=Date.now())return
+    if(!session||running.current||!online||!navigator.onLine||session.expiresAt<=Date.now())return
     const token=session.accessToken, generation=operation.current
     running.current=true;setBusy(true);setMessage('Synchronising queued job changes…')
     try{
@@ -123,11 +119,11 @@ function HostedAccess({render}:{render:(controls:ConnectedControls)=>ReactNode})
       if(error instanceof OperatorAccessDenied){
         setSession(null)
         setMessage('Session rejected. Sign in again.')
-      }else setMessage('Sync unavailable. Saved changes retained.')
+      }else {setSyncVersion(v=>v+1);setMessage('Sync unavailable. Saved changes retained.')}
     }
     finally{running.current=false;setBusy(false)}
   }
-  if(session)return <>{render({workspace:session.workspace,runRoofAi:async(evidence,consent)=>{if(!navigator.onLine||session.expiresAt<=Date.now()||running.current)throw Error('Connected operator session required.');running.current=true;setBusy(true);try{return await requestHostedOutline(config,session.accessToken,evidence,consent)}finally{running.current=false;setBusy(false)}},syncVersion,busy,message,sync:()=>void sync(),signOut:()=>void signOut()})}</>
+  if(session)return <>{render({workspace:session.workspace,runRoofAi:async(evidence,consent)=>{if(!online||!navigator.onLine||session.expiresAt<=Date.now()||running.current)throw Error('Connected operator session required.');running.current=true;setBusy(true);try{return await requestHostedOutline(config,session.accessToken,evidence,consent)}finally{running.current=false;setBusy(false)}},syncVersion,busy,message,sync:()=>void sync(),signOut:()=>void signOut()})}</>
   if(candidate)return <Locked><h1>Link this device</h1><p>Bind the local workspace and any existing jobs to this verified operator and project. This does not upload records. A different account or project cannot reuse this binding.</p>{message&&<p role="alert">{message}</p>}<div className="actions"><button disabled={busy} onClick={()=>void signOut()}>Cancel</button><button className="primary" disabled={busy} onClick={()=>void adopt()}>Link device</button></div></Locked>
-  return <Locked><h1>Operator sign-in</h1><p>Sign in to open the connected workspace. Internet access is required after reopening or session expiry.</p>{!online&&<p role="status">Offline — reconnect to sign in. Saved device records are retained.</p>}<form onSubmit={signIn}><fieldset disabled={busy||!online}><div className="field"><label htmlFor="login-email">Email</label><input id="login-email" name="email" type="email" autoComplete="username" required/></div><div className="field"><label htmlFor="login-password">Password</label><input id="login-password" name="password" type="password" autoComplete="current-password" required/></div><div className="actions"><button className="primary" type="submit">{busy?'Please wait…':'Sign in'}</button></div></fieldset></form>{message&&<p role="status">{message}</p>}</Locked>
+  return <Locked><h1>Operator sign-in</h1><p>Sign in to open the connected workspace. Internet access is required after reopening or session expiry.</p>{reachability==='checking'&&<p role="status">Checking connection…</p>}{reachability==='offline'&&<p role="status">Offline — reconnect to sign in. Saved device records are retained.</p>}<form onSubmit={signIn}><fieldset disabled={busy||!online}><div className="field"><label htmlFor="login-email">Email</label><input id="login-email" name="email" type="email" autoComplete="username" required/></div><div className="field"><label htmlFor="login-password">Password</label><input id="login-password" name="password" type="password" autoComplete="current-password" required/></div><div className="actions"><button className="primary" type="submit">{busy?'Please wait…':'Sign in'}</button></div></fieldset></form>{message&&<p role="status">{message}</p>}</Locked>
 }

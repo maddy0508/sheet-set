@@ -86,3 +86,90 @@ test('canonical comparator CLI rejects wrong-building and unsafe non-abstention 
   assert.equal(report.metrics.candidate.totalAbstentions,4)
  }finally{rmSync(directory,{recursive:true,force:true})}
 })
+
+const continuation=(name:string)=>JSON.parse(readFileSync(new URL(
+ `../../fixtures/roof-ai/continuation-${name}.json`,import.meta.url
+),'utf8'))
+test('shared continuation bundle runs through the existing comparator, including deliberate regressions',()=>{
+ for(const [name,exitCode,regressions] of [
+  ['selection',0,[]],['regression',1,['house-shed','shared-driveway','safe-miss']]
+ ] as const){
+  const {sites,baseline,candidate}=continuation(name)
+  const result=spawnSync(process.execPath,['scripts/compare-roof-masks.mjs',`fixtures/roof-ai/continuation-${name}.json`],{
+   cwd:new URL('../..',import.meta.url),encoding:'utf8'
+  })
+  assert.equal(result.status,exitCode,result.stderr)
+  const report=JSON.parse(result.stdout)
+  assert.deepEqual(report,evaluatePair(sites,baseline,candidate))
+  assert.deepEqual(report.regressions,regressions)
+  assert.equal(report.metrics.candidate.wrong,exitCode===0?0:2)
+  assert.equal(report.metrics.candidate.unsafe,exitCode===0?0:1)
+  if(exitCode===0){
+   assert.deepEqual(report.metrics.candidate,{
+    expected:2,correct:1,wrong:0,missed:1,selectionAccuracy:0.5,totalAbstentions:2,
+    expectedAbstentions:1,correctAbstentions:1,unsafe:0,outlineCases:1,meanIoUOnCorrectBuilding:1
+   })
+   assert.equal(report.rows[0].baseline.iou,null)
+  }
+ }
+})
+
+test('shared address pins do not select a roof; a separate explicit house or shed target can suggest it',()=>{
+ const {cases:[lot,driveway]}=continuation('editor-cases')
+ type EditorCase={
+  id:string;width:number;addressPin:[number,number];explicitTap:[number,number];
+  candidates:Parameters<typeof selectFixture>[2]
+ }
+ const at=(fixture:EditorCase,[x,y]:[number,number])=>selectFixture(fixture.id,y*fixture.width+x,fixture.candidates)
+ assert.equal(lot.candidates[0].pixels.length,150)
+ assert.equal(lot.candidates[1].pixels.length,36)
+ assert.ok(lot.candidates[1].confidence>lot.candidates[0].confidence)
+ for(const fixture of [lot,driveway])assert.deepEqual(at(fixture,fixture.addressPin),{
+  id:fixture.id,reason:'anchor outside candidates'
+ })
+ assert.deepEqual(at(lot,lot.explicitTap),{id:lot.id,building:'house',pixels:lot.candidates[0].pixels})
+ assert.deepEqual(at(lot,[24,14]),{id:lot.id,building:'shed',pixels:lot.candidates[1].pixels})
+})
+
+test('synthetic replacement capture requires new pixel coordinates even for the same ground outline',()=>{
+ const {old,new:replacement,groundMm,expected}=continuation('replacement')
+ type Coord = [number,number]
+ type Frame = {originMm:Coord;gsdMm:number;sizePx:Coord}
+ const toGround=(frame:Frame,vertices:Coord[])=>vertices.map(([x,y])=>[
+  frame.originMm[0]+x*frame.gsdMm, frame.originMm[1]+y*frame.gsdMm
+ ] as Coord)
+ const area=(v:Coord[])=>Math.abs(v.reduce((sum,[x,y],i)=>{
+  const [nx,ny]=v[(i+1)%v.length]!
+  return sum+x*ny-y*nx
+ },0))/2
+ assert.deepEqual(toGround(old,old.outlinePx),groundMm)
+ assert.equal(area(toGround(old,old.outlinePx)),expected.oldAreaMm2)
+ assert.equal(area(toGround(replacement,old.outlinePx)),expected.naiveNewAreaMm2)
+ assert.deepEqual(toGround(replacement,replacement.expectedOutlinePx),groundMm)
+ assert.equal(area(toGround(replacement,replacement.expectedOutlinePx)),expected.transformedAreaMm2)
+})
+
+test('calibrated errors belong only to the correct building and catch worse edges even when IoU is unchanged',()=>{
+ const a={id:'shift',condition:'same score, different metre error',width:8,height:6,groundSampleDistanceMm:100,truth:{building:'target',pixels:[9,10,17,18]}}
+ const b={...a,id:'wrong'},c={...a,id:'uncertain',truth:null},d={...a,id:'miss'}
+ const known={model:'fixture',predictions:[
+  {id:a.id,building:'target',pixels:[9,10,17,19]},
+  {id:b.id,building:'target',pixels:[9,10,17,18]},
+  {id:c.id,reason:'Uncertain'},
+  {id:d.id,reason:'Occluded'},
+ ]}
+ const candidate={model:'fixture2',predictions:[
+  {id:a.id,building:'target',pixels:[9,10,17,23]},
+  {id:b.id,building:'different roof',pixels:[9,10,17,18]},
+  {id:c.id,reason:'Uncertain'},
+  {id:d.id,reason:'Occluded'},
+ ]}
+ const result=evaluatePair([a,b,c,d],known,candidate)
+ assert.equal(result.rows[0]?.baseline.iou,result.rows[0]?.candidate.iou)
+ assert.equal(result.rows[0]?.baseline.physical?.boundaryPixelHausdorffMm,100)
+ assert.equal(result.rows[0]?.candidate.physical?.boundaryPixelHausdorffMm,500)
+ assert.equal(result.rows[0]?.candidate.physical?.signedAreaErrorMm2,0)
+ assert.deepEqual(result.rows.slice(1).map(row=>row.candidate.physical),[null,null,null])
+ assert.deepEqual(result.regressions,['shift','wrong'])
+ assert.throws(()=>evaluatePair([{...a,groundSampleDistanceMm:0},b,c,d],known,candidate),/ground scale/)
+})

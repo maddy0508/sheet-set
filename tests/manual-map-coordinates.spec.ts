@@ -27,11 +27,14 @@ test('manual coordinates protect un-applied edits and only save the reviewed poi
  await button('Search').tap()
  await button('Choose map pin').tap()
  await button('Trace manually').tap()
+ await expect(page.getByRole('region',{name:'Roof capture on Maps',exact:true})).toBeVisible()
+ await button('Back to map').tap()
+ const propertyTools=page.getByRole('button',{name:/^(Hide )?property tools$/i})
+ if(await propertyTools.getAttribute('aria-expanded')==='false')await propertyTools.tap()
  expect(dialogs).toEqual([
   'Discard unconfirmed property location?',
   'Discard unconfirmed property location and search again?',
   'Replace the unapplied manual coordinates with a map pin?',
-  'Discard unconfirmed property location?',
  ])
  await expect(label('Longitude')).toHaveValue('144.282')
  await label('Latitude').fill('-96')
@@ -44,7 +47,7 @@ test('manual coordinates protect un-applied edits and only save the reviewed poi
  await expect(page.getByText('Location revision 1 saved on this device')).toBeVisible()
  await button('Dashboard').tap()
  await expect(page.getByRole('heading',{name:'Dashboard',exact:true})).toBeVisible()
- expect(dialogs).toHaveLength(4)
+ expect(dialogs).toHaveLength(3)
  await page.getByRole('navigation').getByRole('button',{name:'Maps',exact:true}).tap()
  const tools=page.getByRole('button',{name:/^(Hide )?property tools$/i})
  await expect(tools).toBeVisible()

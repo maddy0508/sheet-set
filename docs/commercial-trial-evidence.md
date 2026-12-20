@@ -30,3 +30,7 @@ Baseline fd7632b · [PR checks](https://github.com/maddy0508/sheet-set/pull/1/ch
 - Cost panel keyed to job identity, not ledger revision; clears a cost/revision form only once the write reports success. Browser and isolated trial regressions add $700 sheets, $200 labour, revise sheets to $725 and add $45 delivery. Expected $970 costs, $276.35 gross profit, 22.17% margin on $1,246.35 revenue. The original $700 remains in history; invoice and receipt amounts are unchanged.
 - New archived PDF generation wraps words before splitting an overlong token. Archived bytes are never regenerated. The browser regression instruments A4 canvas placement, checks all pages are 595 × 842 pt, verifies full scope content and an overlong token, retrieves the exact bytes after offline reload, encrypted restore and changed business settings. The optional local `SHEET_SET_VERIFIED_ARTWORK` path runs the same regression with the original artwork; the exact 31,174-byte/hash gate remains unchanged, and the file is not committed. CI uses the intentionally plain synthetic record.
 - These are internal copies; no issuance, external sending, staging or physical-device claim.
+
+### Refreshing a closeout pack on the same device
+
+When another tab saves a receipt, use **Refresh closeout pack** to reread the current saved receipt and balance without reloading open forms. Choosing a saved closeout still uses the receipt count, costs and document fingerprints recorded at that close. The refresh does not record a payment, change a checklist or issue a document.

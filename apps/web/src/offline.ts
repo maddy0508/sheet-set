@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import {useReachability} from './reachability.ts'
 
 export function useConnection() {
-  const [online, setOnline] = useState(navigator.onLine)
+  const reachability=useReachability()
+  const online=reachability==='online'
   const [shell, setShell] = useState(import.meta.env.PROD ? 'Preparing offline startup' : 'Offline startup unavailable in dev')
   const [waiting, setWaiting] = useState<ServiceWorker|null>(null)
   const [restarting, setRestarting] = useState(false)
@@ -9,9 +11,6 @@ export function useConnection() {
   const requested = useRef(false)
   const timer = useRef<number|undefined>(undefined)
   useEffect(() => {
-    const update = () => setOnline(navigator.onLine)
-    window.addEventListener('online', update)
-    window.addEventListener('offline', update)
     let active = true
     let registration:ServiceWorkerRegistration|undefined
     const watched = new Set<ServiceWorker>()
@@ -58,8 +57,6 @@ export function useConnection() {
     }
     return ()=>{
       active=false
-      window.removeEventListener('online',update)
-      window.removeEventListener('offline',update)
       window.removeEventListener('online',check)
       document.removeEventListener('visibilitychange',visibility)
       window.clearInterval(interval)
@@ -87,5 +84,5 @@ export function useConnection() {
     try{waiting.postMessage({type:'restart-to-update'},[channel.port2])}
     catch{cancel('Update could not be started. Try again.')}
   }
-  return {online,shell,updateReady:!!waiting,restarting,updateMessage,restart}
+  return {online,reachability,shell,updateReady:!!waiting,restarting,updateMessage,restart}
 }

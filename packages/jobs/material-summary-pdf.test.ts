@@ -31,3 +31,18 @@ test('rejects a mismatched source or altered saved stock totals',async()=>{
  await assert.rejects(renderMaterialSummaryPdf({...roof,revision:2},saved),/do not match/)
  await assert.rejects(renderMaterialSummaryPdf(roof,{...saved,result:{...saved.result,totalSheetLengthMm:1}}),/does not reproduce/)
 })
+
+test('saved material summary names rule version and original settings; unknown is not zero',async()=>{
+ const bytes=await renderMaterialSummaryPdf(roof,saved)
+ const pdf=await PDFDocument.load(bytes)
+ const text=pdf.getPages().flatMap(p=>(p.node.Contents() as PDFArray).asArray().flatMap(ref=>Array.from(new TextDecoder().decode(decodePDFRawStream(pdf.context.lookup(ref,PDFRawStream)).decode()).matchAll(/<([0-9A-F]+)> Tj/gi),m=>Buffer.from(m[1]!,'hex').toString('latin1')))).join(' ')
+ for(const v of ['Measurement 1 · roof-r1','Takeoff 1 · takeoff-r1','Rule revision convex-strip-v1','Input snapshot: takeoff takeoff-r1','Material profile revision: not recorded','Cover 100 mm','Blank allowance 50 mm','Finished cut lengths: unknown','Waste: unknown','Fixings: unknown','Other capping and penetration quantities: unknown','712200 mm stock'])assert.ok(text.includes(v),v)
+ const corrected={...roof,id:'roof-r2',revision:2}
+ await assert.rejects(renderMaterialSummaryPdf(corrected,saved),/do not match/)
+ await assert.rejects(renderMaterialSummaryPdf(roof,{...saved,settings:{...settings,coverWidthMm:200}}),/does not reproduce/)
+ await assert.rejects(renderMaterialSummaryPdf(roof,{...saved,algorithm:'unverified-rule'} as TakeoffRevision),/does not reproduce/)
+ await assert.rejects(renderMaterialSummaryPdf({...roof,jobId:'another-fixture'},saved),/do not match/)
+ // Explicit historical selection is valid and deterministic; latest mismatch is not.
+ assert.deepEqual(await renderMaterialSummaryPdf(roof,saved),bytes)
+ assert.equal(deriveRoofTakeoff([{...planes[0]!,pitchCentidegrees:null}],settings),null)
+})

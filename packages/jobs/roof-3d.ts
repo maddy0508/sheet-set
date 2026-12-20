@@ -4,12 +4,22 @@ import type {PointMm} from './roof-geometry.ts'
 export type Point3Mm=PointMm&{z:number}
 export type Roof3d={planes:Point3Mm[][];edges:{a:Point3Mm;b:Point3Mm;planes:number[];lengthMm:number}[]}
 const key=(p:PointMm)=>p.x+','+p.y
+export type RoofInput='pitch'|'fall'|'anchor'
+export function missingRoofInputs(planes:readonly RoofPlane[]){
+ return planes.flatMap((p,plane)=>{
+  const missing:RoofInput[]=[]
+  if(p.pitchCentidegrees===null)missing.push('pitch')
+  if(p.fallAzimuthCentidegrees===undefined)missing.push('fall')
+  if(p.anchorHeightMm===undefined)missing.push('anchor')
+  return missing.length?[{plane,missing}]:[]
+ })
+}
 export function buildRoof3d(planes:readonly RoofPlane[],totals:RoofTotals=measureRoof(planes)):Roof3d|null{
  for(const p of planes){
   if(p.fallAzimuthCentidegrees!==undefined&&(!Number.isInteger(p.fallAzimuthCentidegrees)||p.fallAzimuthCentidegrees<0||p.fallAzimuthCentidegrees>=36000))throw Error('Fall direction must be 0 to 359.99 degrees.')
   if(p.anchorHeightMm!==undefined&&(!Number.isSafeInteger(p.anchorHeightMm)||Math.abs(p.anchorHeightMm)>1000000))throw Error('Anchor elevation must be whole mm within +/- 1,000,000.')
  }
- if(planes.some(p=>p.pitchCentidegrees===null||p.fallAzimuthCentidegrees===undefined||p.anchorHeightMm===undefined))return null
+ if(missingRoofInputs(planes).length)return null
  const vertices=new Map<string,Point3Mm>()
  const surfaces=planes.map(p=>{
   const theta=p.fallAzimuthCentidegrees!*Math.PI/18000

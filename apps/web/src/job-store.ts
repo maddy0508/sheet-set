@@ -1,3 +1,5 @@
+import {roofFeaturesRevision,removeRoofFeature} from '../../../packages/jobs/roof-features.ts'
+import type {RoofFeature,RoofFeaturesRevision} from '../../../packages/jobs/roof-features.ts'
 import {prepareJobUpdate} from '../../../packages/jobs/jobs.ts'
 import {archiveId} from '../../../packages/jobs/document-archive.ts'
 import {backupStores,emptyBackup,assertRestoreTarget,sealBackup,openBackup} from '../../../packages/jobs/backup.ts'
@@ -22,8 +24,10 @@ import type {AiOutlineReference} from '../../../packages/jobs/ai-outline.ts'
 import {parseModelProposal} from '../../../packages/jobs/roof-proposal.ts'
 import {deriveRoofTakeoff} from '../../../packages/jobs/roof-takeoff.ts'
 import type {TakeoffRevision,TakeoffSettings} from '../../../packages/jobs/roof-takeoff.ts'
-import {validateImageCalibration,parseImageCaptureMetadata} from '../../../packages/jobs/image-trace.ts'
+import {validateImageCalibration,parseImageCaptureMetadata,isFictionalMapSample,imageUseStatus} from '../../../packages/jobs/image-trace.ts'
 import type {ImageEvidence} from '../../../packages/jobs/image-trace.ts'
+import {measuredRunsRevision} from '../../../packages/jobs/measured-runs.ts'
+import type {MeasuredRun,MeasuredRunsRevision} from '../../../packages/jobs/measured-runs.ts'
 import type { Locator, PropertyLocationRevision } from '../../../packages/jobs/address-search.ts'
 import {measureRoof} from '../../../packages/jobs/roof-model.ts'
 import {buildRoof3d} from '../../../packages/jobs/roof-3d.ts'
@@ -295,16 +299,18 @@ export async function saveRoofMeasurement(jobId:string,expectedRevision:number,p
     const measurements=tx.objectStore('roofMeasurements')
     const evidence=imageEvidenceId?tx.objectStore('imageEvidence').get(imageEvidenceId):undefined
     const history=measurements.getAll()
-    let conflict=false,topologyError:Error|undefined
+    let conflict=false,topologyError:Error|undefined,fictional=false,permissionExpired=false
     history.onsuccess=()=>{
       const prior=(history.result as RoofMeasurementRevision[]).filter(row=>row.jobId===jobId)
       const latest=prior.reduce((n,row)=>Math.max(n,row.revision),0)
       if(topologyEdit){try{validateTopologyEdit(topologyEdit,prior,record)}catch(cause){topologyError=cause instanceof Error?cause:Error('Invalid topology correction.');tx.abort();return}}
       if(!job.result||latest!==expectedRevision||(imageEvidenceId&&evidence?.result?.jobId!==jobId)){conflict=true;tx.abort();return}
+      if(isFictionalMapSample(evidence?.result?.capture)){fictional=true;tx.abort();return}
+      if(evidence?.result&&!imageUseStatus(evidence.result).local){permissionExpired=true;tx.abort();return}
       if(aiOutline){try{const result=parseRoofOutlineRun(aiOutline.runJson,evidence!.result);if(!Number.isInteger(aiOutline.candidateIndex)||!result.candidates[aiOutline.candidateIndex])throw Error('Invalid candidate')}catch{conflict=true;tx.abort();return}}
       measurements.add(record)
     }
-    try{await completion}catch(error){if(topologyError)throw topologyError;if(conflict)throw Error('Job or measurement revision changed. Reopen the job before saving.');throw error}
+    try{await completion}catch(error){if(topologyError)throw topologyError;if(permissionExpired)throw Error('Local imagery permission expired. Use manual measurements or a newly permitted image.');if(fictional)throw Error('Fictional map imagery cannot be used to save job measurements.');if(conflict)throw Error('Job or measurement revision changed. Reopen the job before saving.');throw error}
     announceRoofChange()
     return record
   }finally{db.close()}
@@ -355,16 +361,32 @@ export async function listImageEvidence(jobId:string):Promise<ImageEvidence[]>{
   return (request.result as ImageEvidence[]).filter(row=>row.jobId===jobId).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))
  }finally{db.close()}
 }
-export async function saveImageEvidence(record:ImageEvidence):Promise<void>{
+export async function saveImageEvidence(record:ImageEvidence,confirmedLocationId?:string):Promise<void>{
  validateImageCalibration(record)
  if(record.capture)record={...record,capture:parseImageCaptureMetadata(record.capture)}
+ if(!imageUseStatus(record).local)throw Error('Local imagery permission has already expired.')
  if(!record.blob.size||record.blob.size>10000000||!['image/png','image/jpeg','image/webp'].includes(record.blob.type)||! /^[0-9a-f]{64}$/.test(record.sha256))throw Error('Invalid local image evidence.')
  const db=await openDatabase()
  try{
-  const tx=db.transaction(['jobs','imageEvidence'],'readwrite',{durability:'strict'})
+  const tx=db.transaction(confirmedLocationId?['jobs','imageEvidence','properties','propertyLocations']:['jobs','imageEvidence'],'readwrite',{durability:'strict'})
   const completion=committed(tx),job=tx.objectStore('jobs').get(record.jobId)
-  job.onsuccess=()=>{if(!job.result){tx.abort();return}tx.objectStore('imageEvidence').add(record)}
-  await completion
+  let stale=false
+  const fail=()=>{stale=true;tx.abort()}
+  const add=()=>tx.objectStore('imageEvidence').add(record)
+  job.onsuccess=()=>{
+   if(!job.result){fail();return}
+   if(!confirmedLocationId){add();return}
+   const property=tx.objectStore('properties').get(job.result.propertyId)
+   property.onsuccess=()=>{
+    const locations=tx.objectStore('propertyLocations').getAll()
+    locations.onsuccess=()=>{
+     const latest=(locations.result as PropertyLocationRevision[]).filter(location=>location.jobId===record.jobId).sort((a,b)=>b.revision-a.revision)[0]
+     if(!latest||latest.id!==confirmedLocationId||latest.source!=='gnaf-address'||latest.jobAddress!==property.result?.address){fail();return}
+     add()
+    }
+   }
+  }
+  try{await completion}catch(cause){if(stale&&confirmedLocationId)throw Error('The confirmed map location changed. Reopen the map to load its sample. Manual tracing still works.');throw cause}
  }finally{db.close()}
 }
 
@@ -714,7 +736,7 @@ export async function readEvidenceLocal(workspace:Workspace):Promise<{records:Im
   await committed(tx)
   if(!sameWorkspace(binding.result?.workspace??null,workspace))throw Error('Workspace mismatch.')
   const pending=new Set((outbox.result as OutboxEntry[]).filter(isUnacknowledged).map(e=>e.mutation.job.id))
-  return {records:records.result as ImageEvidence[],jobs:(jobs.result as Job[]).map(j=>j.id).filter(id=>!pending.has(id))}
+  return {records:(records.result as ImageEvidence[]).filter(record=>!isFictionalMapSample(record.capture)),jobs:(jobs.result as Job[]).map(j=>j.id).filter(id=>!pending.has(id))}
  }finally{db.close()}
 }
 export async function installEvidenceLocal(workspace:Workspace,record:ImageEvidence,expected:EvidenceManifest):Promise<boolean>{
@@ -820,6 +842,7 @@ export async function exportWorkspaceBackup(password:string):Promise<string>{
 export async function restoreWorkspaceBackup(json:string,password:string){
  // Complete decryption, manifest, original evidence and domain validation before any write.
  const data=await openBackup(json,password)
+ if(data.imageEvidence.some(row=>!imageUseStatus(row as unknown as ImageEvidence).local))throw Error('Backup not restored: local imagery permission has expired for one or more captures. Existing records were not changed.')
  return withBackupLock(async()=>{
   const db=await openDatabase()
   try{
@@ -945,16 +968,117 @@ export async function readPdf(id:string):Promise<ArchivedPdf|undefined>{
  const db=await openDatabase()
  try{const tx=db.transaction('syncMeta'),req=tx.objectStore('syncMeta').get(id);await committed(tx);return req.result}finally{db.close()}
 }
-export async function storePdf(state:CommercialState,row:ArchivedPdf){
+export async function storePdf(state:CommercialState,row:ArchivedPdf):Promise<ArchivedPdf>{
  await verifyArchive(state,row)
  const db=await openDatabase()
+ let winner:ArchivedPdf=row
  try{
   const tx=db.transaction(['syncMeta','commercial'],'readwrite',{durability:'strict'}),done=committed(tx)
+  const archives=tx.objectStore('syncMeta'),existing=archives.get(row.id)
   const current=tx.objectStore('commercial').get(state.id)
   current.onsuccess=()=>{
+   // A committed prior archive wins without allowing an overwrite.
+   if(existing.result){winner=existing.result;return}
    if(!commercialEqual(current.result,state)){tx.abort();return}
-   tx.objectStore('syncMeta').add(row)
+   archives.add(row)
   }
   try{await done}catch{throw Error('Archive or commercial history changed. Reopen the job.')}
+ }finally{db.close()}
+ if(winner!==row)await verifyArchive(state,winner)
+ return winner
+}
+
+export async function listMeasuredRuns(jobId:string):Promise<MeasuredRunsRevision[]>{
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction('syncMeta','readonly'),rows=tx.objectStore('syncMeta').getAll()
+  await committed(tx)
+  return (rows.result as MeasuredRunsRevision[]).filter(r=>r.id.startsWith('measured-runs:')&&r.jobId===jobId).sort((a,b)=>b.revision-a.revision)
+ }finally{db.close()}
+}
+
+export async function saveMeasuredRuns(roof:RoofMeasurementRevision,previousRevision:number,inputs:readonly MeasuredRun[]){
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['roofMeasurements','syncMeta'],'readwrite',{durability:'strict'}),done=committed(tx)
+  const store=tx.objectStore('syncMeta'),roofs=tx.objectStore('roofMeasurements').getAll(),meta=store.getAll()
+  let row:MeasuredRunsRevision|undefined,reason='Measurement or measured runs changed. Reopen this job before saving.'
+  meta.onsuccess=()=>{
+   const latest=(roofs.result as RoofMeasurementRevision[]).filter(r=>r.jobId===roof.jobId).sort((a,b)=>b.revision-a.revision)[0]
+   const previous=(meta.result as MeasuredRunsRevision[]).filter(r=>r.id.startsWith('measured-runs:')&&r.jobId===roof.jobId).reduce((n,r)=>Math.max(n,r.revision),0)
+   if(latest?.id!==roof.id||previous!==previousRevision){tx.abort();return}
+   try{row=measuredRunsRevision(latest,previous+1,new Date().toISOString(),inputs);store.add(row)}
+   catch(error){reason=error instanceof Error?error.message:reason;tx.abort()}
+  }
+  try{await done}catch{throw Error(reason)}
+  if(!row)throw Error(reason)
+  return row
+ }finally{db.close()}
+}
+
+export async function listRoofFeatures(jobId:string):Promise<RoofFeaturesRevision[]>{
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction('syncMeta','readonly'),rows=tx.objectStore('syncMeta').getAll()
+  await committed(tx)
+  return (rows.result as RoofFeaturesRevision[]).filter(r=>r.id.startsWith('roof-features:')&&r.jobId===jobId).sort((a,b)=>b.revision-a.revision)
+ }finally{db.close()}
+}
+
+export async function saveRoofFeatures(roof:RoofMeasurementRevision,previousRevision:number,inputs:readonly RoofFeature[]|{remove:string;reason:string}){
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['roofMeasurements','syncMeta'],'readwrite',{durability:'strict'}),done=committed(tx)
+  const store=tx.objectStore('syncMeta'),roofs=tx.objectStore('roofMeasurements').getAll(),meta=store.getAll()
+  let row:RoofFeaturesRevision|undefined,reason='Measurement or roof features changed. Reopen this job before saving.'
+  meta.onsuccess=()=>{
+   const latest=(roofs.result as RoofMeasurementRevision[]).filter(r=>r.jobId===roof.jobId).sort((a,b)=>b.revision-a.revision)[0]
+   const previous=(meta.result as RoofFeaturesRevision[]).filter(r=>r.id.startsWith('roof-features:')&&r.jobId===roof.jobId).reduce<RoofFeaturesRevision|undefined>((latest,r)=>!latest||r.revision>latest.revision?r:latest,undefined)
+   if(latest?.id!==roof.id||(previous?.revision??0)!==previousRevision){tx.abort();return}
+   try{
+    const at=new Date().toISOString()
+    if('remove' in inputs){
+     if(!previous)throw Error('A previous annotation revision is required.')
+     row=removeRoofFeature(latest,previous,at,inputs.remove,inputs.reason)
+    }else row=roofFeaturesRevision(latest,previousRevision+1,at,inputs)
+    store.add(row)
+   }
+   catch(error){reason=error instanceof Error?error.message:reason;tx.abort()}
+  }
+  try{await done}catch{throw Error(reason)}
+  if(!row)throw Error(reason)
+  return row
+ }finally{db.close()}
+}
+
+import {planeDecision,verifyPlaneDecision} from '../../../packages/jobs/plane-review-history.ts'
+import type {PlaneDecision} from '../../../packages/jobs/plane-review-history.ts'
+export const planeDecisionChannel='sheet-set-plane-reviews'
+const forPlaneDecisions=(rows:unknown[],jobId:string)=>(rows as PlaneDecision[]).filter(r=>r.id.startsWith('plane-review:')&&r.jobId===jobId)
+export async function listPlaneDecisions(jobId:string){
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction('syncMeta','readonly'),req=tx.objectStore('syncMeta').getAll()
+  await committed(tx)
+  return forPlaneDecisions(req.result,jobId)
+ }finally{db.close()}
+}
+export async function savePlaneDecision(roof:RoofMeasurementRevision,plane:number,expected:number,decision:PlaneDecision['decision'],evidence:string){
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['roofMeasurements','syncMeta'],'readwrite',{durability:'strict'}),done=committed(tx)
+  const roofs=tx.objectStore('roofMeasurements').getAll(),store=tx.objectStore('syncMeta'),meta=store.getAll()
+  let row:PlaneDecision|undefined,reason='Roof or plane review changed. Reopen the current revision before saving.'
+  meta.onsuccess=()=>{
+   const latest=(roofs.result as RoofMeasurementRevision[]).filter(r=>r.jobId===roof.jobId).sort((a,b)=>b.revision-a.revision)[0]
+   const prior=forPlaneDecisions(meta.result,roof.jobId).filter(r=>r.roofId===roof.id&&r.plane===plane).sort((a,b)=>b.sequence-a.sequence)[0]
+   if(latest?.id!==roof.id||(prior?.sequence??0)!==expected){tx.abort();return}
+   try{row=planeDecision(latest,plane,expected+1,decision,evidence,new Date().toISOString());verifyPlaneDecision(latest,row,prior);store.add(row)}
+   catch(error){reason=error instanceof Error?error.message:reason;tx.abort()}
+  }
+  try{await done}catch{throw Error(reason)}
+  if(!row)throw Error(reason)
+  announceRoofChange(planeDecisionChannel)
+  return row
  }finally{db.close()}
 }

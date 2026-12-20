@@ -21,7 +21,7 @@ test('initial HTML JavaScript stays within the startup download budget',async({p
 })
 
 test('quote acceptance, invoice tracking and partial payments survive offline reload',async({page,context,browser},testInfo)=>{
- test.setTimeout(90000)
+ test.setTimeout(120000)
  page.setDefaultTimeout(15000)
  await page.route('https://tiles.openfreemap.org/**',route=>route.fulfill({json:{version:8,sources:{},layers:[{id:'background',type:'background',paint:{'background-color':'#102028'}}]}}))
  await page.route('https://openlandfabric.org/**',route=>route.fulfill({json:{spatialReference:{wkid:4326},candidates:[{address:'5 ESTIMATE ROAD',attributes:{ParcelID:'fixture',Country:'AUS',NumberMatch:'exact',Addr_type:'PointAddress',Status:'M'},location:{x:144.28,y:-36.76},score:100}]}}))
@@ -161,6 +161,17 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
  for(const value of ['$970.00','$276.35','22.17%'])await expect(page.getByText(value,{exact:true})).toBeVisible()
  await expect(page.getByText(/Added Sheets · \$700.00/)).toBeVisible()
  await expect(page.getByText('$1,046.35',{exact:true})).toBeVisible()
+ const stale=await context.newPage()
+ await stale.goto('/')
+ await stale.getByRole('button',{name:'Invoice FIXTURE-001 · $1,046.35 outstanding'}).click()
+ const staleArchive=stale.getByRole('button',{name:'Archive invoice PDF',exact:true})
+ await expect(staleArchive).toBeEnabled()
+ const staleRenders=await stale.evaluateHandle(()=>{
+  const renders={count:0}
+  const original=HTMLCanvasElement.prototype.toDataURL
+  HTMLCanvasElement.prototype.toDataURL=function(...args){renders.count++;return original.apply(this,args)}
+  return renders
+ })
  // This is the first PDF render in this browser, with the network already off.
  await context.setOffline(true)
  // Observe actual canvas line placement and width in the archived A4 invoice.
@@ -181,6 +192,11 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
   return readFile(await (await download).path())
  }
  const archived=await retrieve(page)
+ await staleArchive.click()
+ await expect(stale.getByRole('button',{name:'Retrieve archived invoice PDF',exact:true})).toBeVisible()
+ expect(await retrieve(stale)).toEqual(archived)
+ expect(await staleRenders.evaluate(v=>v.count)).toBe(0)
+ await stale.close()
  await writeFile(testInfo.outputPath('synthetic-archived-invoice.pdf'),archived)
  const pdf=await PDFDocument.load(archived)
  expect(pdf.getPageCount()).toBeGreaterThan(1)

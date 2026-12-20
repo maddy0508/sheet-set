@@ -26,4 +26,12 @@ See [per-issue test evidence](commercial-trial-evidence.md) and [Android staging
 
 ### Optional manual estimate lines
 
-Labour (whole hours with an hourly rate), overhead, surcharge and discount can be entered on a draft estimate. None is assumed or copied from a real job; missing optional lines stay unset, and an added line needs an explicit price. Surcharges and discounts are fixed amounts; discounts reduce the subtotal before tax and cannot make it negative. This affects new estimate revisions only. Existing quote, invoice and PDF snapshots are preserved.
+Labour (up to two decimal places of an hour, with an explicit hourly rate), overhead, surcharge and discount can be entered on a draft estimate. None is assumed or copied from a real job; missing optional lines stay unset, and an added line needs an explicit price. Surcharges and discounts are fixed amounts; discounts reduce the subtotal before tax and cannot make it negative. Labour is priced from integer hundredths of an hour and rounded once per line to the nearest cent. This affects new estimate revisions only. Existing quote, invoice and PDF snapshots are preserved.
+
+### Closeout evidence after reopening
+
+The closeout checklist separates current invoice balance and recorded costs from the local checks for a matching measurement release and saved quote and invoice PDFs. Refresh checks before closeout; actual closeout rechecks against the current records. The close event retains the completed site-check note, release reference, document fingerprints and payment count. Its saved checklist uses the ledger and cost history at that event, so changes after reopening do not rewrite what was checked then.
+
+### Closeout pack (device records)
+
+Open **Job costing and closeout → Job closeout pack**. The current view reads the saved measurement, draft materials, quote, invoice and receipts from this device; a saved closeout view uses the original receipt prefix, check notes, release reference and PDF fingerprints. When a quote is present, the pack resolves its exact measurement and takeoff IDs, not a newer substitute. Missing pieces are shown separately. Verified PDFs can be downloaded byte-for-byte without generating, issuing or sending a document. The pack can be opened offline inside an available workspace; it does not bypass the existing workspace lock or sync absent records.

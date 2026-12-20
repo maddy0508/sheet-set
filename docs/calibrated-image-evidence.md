@@ -12,3 +12,22 @@ Open a job's **Locate property on map**, then **Trace manually** or **Trace from
 Provider image ID, capture date, reported horizontal accuracy and limitations are optional immutable metadata. Missing values are shown as unknown. The existing UUID, byte fingerprint, licence attestation and image-local scale remain authoritative for the evidence record. Import is allowed only when commercial display, storage and manual measurement are attested. Unknown or invalid scale cannot create an image-derived measurement; manual field entry is unaffected. Source replacement warns before discarding uncommitted pixel edits. No cloud provider calls or synthetic AI runs are required.
 
 The optional capture manifest is preserved in encrypted backup and the connected evidence RPC. Apply the additive provenance migration before qualifying connected rollout of this client; old evidence records remain valid. Do not mix older connected clients that reject extended manifests with new writers until compatibility is verified. This pass does not validate PostGIS/PROJ or GDA2020/MGA accuracy, live capture rights, native gestures, or physical Android. MMM-303 stays open.
+
+### Replacement captures and permission deadlines
+
+Pixel traces and operator confirmation are tied to the selected evidence ID, exact
+image digest, dimensions and ground scale. An imported outline still has to match
+the original digest. Switching to a different crop clears the working trace and
+its review/undo state, not the previous saved measurement and evidence. Re-trace
+or import and review a new outline; the app does not remap old pixels between crops.
+
+An operator may record separate external AI and local imagery permission deadlines
+as UTC dates (exclusive). External AI expiry blocks new hosted requests, not locally
+permitted review of prior material. Local imagery expiry withholds the raster in
+the editor and blocks new image-linked measurements, backup exports containing it,
+and restoration of backup copies containing it. Existing historical measurements
+are unchanged; independent manual measurements remain available. Deadline-bearing
+imagery is device-only until the connected store enforces the same restrictions.
+These controls do not delete stored bytes or prove prior processor deletion. Where
+the terms require actual deletion and not just access restriction, do not admit that
+asset under this workflow.

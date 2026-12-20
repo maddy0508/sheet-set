@@ -42,4 +42,22 @@ test('permitted calibrated image trace saves linked evidence and roof draft offl
  await expect(page.getByText(/Calibrated image geometry/)).toBeVisible()
  await page.getByText('Calibrated image tracing',{exact:true}).click()
  await expect(page.getByRole('img',{name:'Calibrated roof image and tracing overlay'})).toBeVisible()
+ await page.getByText('AI pitch suggestion',{exact:true}).click()
+ const template=await page.getByRole('link',{name:'Download sample template for this plane'}).getAttribute('href')
+ const d=JSON.parse(decodeURIComponent(template!.split(',')[1]!))
+ expect(d.cropMicrometresPerPixel).toBe(100000)
+ expect(d.cropSha256).toMatch(/^[a-f0-9]{64}$/)
+ const upload=page.getByLabel('Open AI 3D pitch proposal (JSON)',{exact:true})
+ const data={...d,sourceName:'Synthetic DSM',sourceId:'dsm-1',capturedAt:'2025-07-08T12:00:00Z',modelVersion:'fixture',
+  commercialMeasurementAllowed:true,verticalUncertaintyMm:30,verticalDatum:'AHD',permissionValidUntil:'2099-01-01',surfaceSha256:'1'.repeat(64),
+  samples:[500,5000,9500].flatMap(x=>[-500,-2500,-4500].map(y=>[x,y,100000+y/2]))}
+ async function load(data:unknown){await upload.setInputFiles({name:'samples.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))})}
+ await load({...data,cropSha256:'0'.repeat(64)})
+ await expect(page.getByText('Roof samples do not match the current calibrated image and scale.',{exact:true})).toBeVisible()
+ await load({...data,permissionValidUntil:'2000-01-01'})
+ await expect(page.getByText('The DSM needs a declared vertical datum and current measurement permission.',{exact:true})).toBeVisible()
+ await load(data)
+ await expect(page.getByText('Provisional sampled pitch: about 26.6° · Unverified',{exact:true})).toBeVisible()
+ await expect(page.getByLabel('Pitch (degrees)',{exact:true})).toHaveValue('')
+
 })

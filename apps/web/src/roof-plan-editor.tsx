@@ -1,6 +1,9 @@
 import {useEffect,useRef,useState} from 'react'
 import type {PointerEvent} from 'react'
-import type {PointMm} from '../../../packages/jobs/roof-geometry.ts'
+import {annotationMarksForRoof} from '../../../packages/jobs/roof-annotation-render.ts'
+import type {RoofAnnotationView} from '../../../packages/jobs/roof-annotation-render.ts'
+import {RoofAnnotationOverlay,RoofAnnotationLegend} from './roof-annotation-overlay'
+import type {PointMm,RoofMeasurementRevision} from '../../../packages/jobs/roof-geometry.ts'
 import type {RoofTotals} from '../../../packages/jobs/roof-model.ts'
 
 type Frame={cx:number;cy:number;scale:number}
@@ -14,9 +17,9 @@ const fit=(rows:PointMm[][]):Frame=>{
 }
 const screen=(point:PointMm,frame:Frame)=>({x:width/2+(point.x-frame.cx)*frame.scale,y:height/2-(point.y-frame.cy)*frame.scale})
 type Gesture={pointer:number;index:number;frame:Frame;start:PointMm;pointerStart:PointMm;point:PointMm;moved:boolean}
-export function RoofPlanEditor({rows,selected,onSelect,onChange,totals,invalid,disabled,original,pitch,onGesture}:{
+export function RoofPlanEditor({rows,selected,onSelect,onChange,totals,invalid,disabled,original,pitch,onGesture,annotations}:{
  rows:(PointMm[]|null)[];selected:number;onSelect:(index:number)=>void;onChange:(vertices:PointMm[])=>void
- totals:RoofTotals|null;invalid:boolean;disabled:boolean;original?:PointMm[][];pitch:string;onGesture:(active:boolean)=>void
+ totals:RoofTotals|null;invalid:boolean;disabled:boolean;original?:PointMm[][];pitch:string;onGesture:(active:boolean)=>void;annotations?:{roof:RoofMeasurementRevision;view:RoofAnnotationView;historical?:boolean}
 }){
  const svg=useRef<SVGSVGElement>(null)
  const gesture=useRef<Gesture|null>(null)
@@ -71,6 +74,14 @@ export function RoofPlanEditor({rows,selected,onSelect,onChange,totals,invalid,d
   setActive(insertion)
   if(points.length>=2){setAdd(false);setPlacementFrame(null)}
  }
+ let marks:ReturnType<typeof annotationMarksForRoof>|undefined
+ let annotationError=false
+ if(annotations){
+  const saved=(annotations.roof.planes??[{vertices:annotations.roof.vertices}]).map(p=>p.vertices)
+  const changed=rows.length!==saved.length||saved.some((plane,i)=>plane.length!==rows[i]?.length||plane.some((p,j)=>p.x!==rows[i]?.[j]?.x||p.y!==rows[i]?.[j]?.y))
+  try{marks=annotationMarksForRoof(annotations.roof,annotations.view,{geometryChanged:!!preview||invalid||changed,historicalRoof:annotations.historical})}
+  catch{annotationError=true}
+ }
  const shown=(i:number)=>i===selected&&preview?points.map((p,j)=>j===preview.index?preview.point:p):rows[i]??[]
  return <section className="roof-editor" aria-label="Roof plan editing controls">
   <p className="storage-status">Plane {selected+1} · local XY (mm) · Pitch {pitch.trim()?pitch+'°':'unknown'} · {invalid?'Check geometry':'Editable overlay'}</p>
@@ -91,13 +102,16 @@ export function RoofPlanEditor({rows,selected,onSelect,onChange,totals,invalid,d
    {rows.map((_,i)=><polygon key={i} points={shown(i).map(p=>{const q=screen(p,frame);return q.x+','+q.y}).join(' ')} fill={i===selected?(invalid?'#75434a':'#3c7989'):'#28515b'} stroke={i===selected&&invalid?'#ffb0a8':'#1fb6c9'} strokeWidth="1.5" onPointerDown={e=>{if(!add&&!disabled&&i!==selected){e.stopPropagation();onSelect(i);setActive(-1)}}}/>)}
    {original?.map((vertices,i)=><polygon key={'source-'+i} points={vertices.map(p=>{const q=screen(p,frame);return q.x+','+q.y}).join(' ')} fill="none" stroke="#f1cc83" strokeDasharray="6 4" strokeWidth="1.7" pointerEvents="none"/>)}
    {!preview&&totals?.edges.filter(e=>e.planes.length===2).map((e,i)=>{const a=screen(e.a,frame),b=screen(e.b,frame);return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#fff" strokeDasharray="4 3" strokeWidth="1.5" pointerEvents="none"/>})}
+   {marks&&<RoofAnnotationOverlay marks={marks} screen={p=>screen(p,frame)}/>}
    {shown(selected).map((p,i)=>{const q=screen(p,frame);return <g key={i} transform={`translate(${q.x} ${q.y})`}>
-    <circle data-vertex={i+1} cx="0" cy="0" r="20" fill="transparent" onPointerDown={e=>start(e,i)}><title>Vertex {i+1}: {p.x}, {p.y} mm</title></circle>
+    <circle data-vertex={i+1} cx="0" cy="0" r="20" fill="transparent" onPointerDown={e=>start(e,i)}><title>{'Vertex '+(i+1)+': '+p.x+', '+p.y+' mm'}</title></circle>
     <circle r="7" fill={i===index?'#fff':'#1fb6c9'} stroke="#101820" strokeWidth="2" pointerEvents="none"/>
     <text x="10" y="-10" fill="#fff" fontSize="11" pointerEvents="none">{i+1}</text>
    </g>})}
    {!rows.some(r=>r?.length)&&<text x="160" y="120" fill="#fff" fontSize="13" textAnchor="middle" pointerEvents="none">Add vertices or enter coordinates below</text>}
   </svg>
+  {marks&&marks.length>0&&<RoofAnnotationLegend marks={marks}/>}
+  {annotationError&&<p role="status">Annotations unavailable for this saved roof revision.</p>}
   {original&&<p className="muted">Gold dashed outline: original source (read-only). Solid coloured outline: editable draft.</p>}
   {rows[selected]===null&&<p role="status">Correct the coordinate text to enable touch editing.</p>}
   {add&&<p role="status">Tap a location to {index<0?'append a vertex':'insert after vertex '+(index+1)}.</p>}

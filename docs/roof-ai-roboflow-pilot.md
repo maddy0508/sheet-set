@@ -111,3 +111,35 @@ npx playwright test tests/native-roof-pilot.spec.ts tests/ai-outline.spec.ts
 ```
 
 In the editor, choose the roof PNG first, then **Fill capture details from manifest (optional)** to verify the exact bytes and fill editable calibration and source fields. Verify the actual rights yourself; the permission checkboxes stay unchecked. Open the manifest, field reference and Roboflow result files directly in the comparison, or paste JSON when needed. Files are read on-device; none of these controls runs inference or sends imagery.
+
+#### Check a native crop's map placement without sending coordinates
+
+Preparation also writes a private `footprint.json`, bound to the exact GeoTIFF and PNG digests. Each corner is a pixel **outer boundary**, ordered NW, NE, SE, SW. Native MGA metres, transformed GDA2020 longitude/latitude (EPSG:7844), and separately transformed WGS84 display coordinates (EPSG:4326) are distinct. The geographic coordinates are for placement, never measuring lengths or area. See the [GDAL spatial-reference tutorial](https://gdal.org/en/stable/tutorials/osr_api_tut.html).
+
+An optional `sourceEpsg` in the rights declaration must match the file's CRS. For a known, independently located GDA2020 reference point on a GDA2020/MGA crop, pass `--target private-target.json`. The record contains `epsg: 7844` plus numeric `longitude` and `latitude`. Do not relabel WGS84 points as GDA2020. A target outside the native crop is refused without producing a package. A point inside means the crop contains that point, **not** that a candidate mask is the correct roof. Without a target, placement remains unverified. PNG and calibration remain usable for permitted manual tracing independently of map placement.
+
+Keep `footprint.json`, the original raster and the private target local. The PNG used for an explicitly authorised pilot still contains no georeferencing. This is offline verification, not live imagery retrieval, an in-app overlay or a survey sign-off.
+
+### Synthetic capture and selection handoff
+
+The seven `fixtures/roof-ai/continuation-*.json` files are the exact shared fictional fixture bundle. The selection tests use the existing evaluator and anchor fixture path. The other files provide expected results, not a production data schema or proof that every described behaviour ships.
+
+```sh
+node scripts/compare-roof-masks.mjs fixtures/roof-ai/continuation-selection.json  # exit 0
+node scripts/compare-roof-masks.mjs fixtures/roof-ai/continuation-regression.json # exit 1, intentional
+node --test packages/jobs/vision-evaluation.test.ts
+```
+
+The baseline chooses a shed instead of the requested house. The reviewed fixture has one correct roof, one safe miss, one required abstention and no wrong or unsafe selections. The deliberately regressed fixture fails all three cases. The address pin identifies neither roof; a separate explicit target can suggest either before review. In the synthetic replacement fixture, applying the old pixel polygon to the new capture would report 15 m² instead of 60 m². The fixture proves the transform arithmetic, not the continuity of a real roof over time.
+
+### Ground-calibrated mask errors
+
+Add optional positive integer `groundSampleDistanceMm` to an offline benchmark case **only** for a validated, square-pixel ground-calibrated grid. Legacy inputs remain unchanged. Do not apply the size from a street map, an unverified PNG or a resampled archive display tile. For the correct building, the same comparator adds symmetric maximum distance between discrete boundary pixel centres, signed plan-area error (mm²) and absolute relative area error. Wrong buildings and abstentions get no physical score. Deterioration in either absolute area error or boundary distance flags a regression even when IoU is unchanged. No real-roof tolerance or sloped area is implied.
+
+The distance transform evaluates bounded rasters up to 4,194,304 pixels, with both axes at most 8,192. Invalid grids or scales are rejected. The synthetic benchmark tests compare against known dimensions and an independent small-mask brute-force oracle, and include a larger case beyond a pairwise workload budget.
+
+`importOfflineMask` adapts normalized synthetic SAM 3 or RF-DETR envelopes for the existing evaluator. It checks an independently established capture and crop identity, exact dimensions and identity pixel transform, and preserves model/version provenance. This is not a native provider parser, does not authenticate a claim about the model, and does not upload, infer or approve geometry.
+
+```sh
+node --test packages/jobs/vision-{evaluation,physical,import}.test.ts
+```

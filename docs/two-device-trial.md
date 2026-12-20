@@ -63,3 +63,14 @@ Open the same **isolated staging** link in Android Chrome and an independent sec
 5. Export an encrypted backup from Settings. Restore only in a clean separately linked browser workspace of the same operator/project and verify records, evidence and balances. Keep the passphrase private; do not overwrite an existing workspace.
 
 Record browser/device versions, target ref, SHA and expected/actual results separately. Report discrepancies, not credentials or customer data.
+
+### Connection status on a cached cold start
+
+A browser can report online after reopening the cached app even while its
+network requests fail. The production app checks its own origin with a
+credential-free, uncached HEAD request before enabling connected sign-in.
+The service worker handles only GET, so a cached shell cannot satisfy this
+check. A server response establishes reachability to the app, not to Supabase;
+the existing authentication and sync checks still apply. An offline event
+cancels an outstanding probe, and reopening offline does not expose the
+connected workspace. The local-only workspace can still open and save jobs.

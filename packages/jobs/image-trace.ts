@@ -6,6 +6,8 @@ export type ImageCaptureMetadata={
  capturedOn?:string
  horizontalAccuracyMm?:number
  limitations?:string
+ externalAiUntil?:string
+ localUseUntil?:string
 }
 export function parseImageCaptureMetadata(raw:unknown):ImageCaptureMetadata{
  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Invalid image capture metadata.')
@@ -14,9 +16,9 @@ export function parseImageCaptureMetadata(raw:unknown):ImageCaptureMetadata{
   if(key==='horizontalAccuracyMm'){
    if(typeof value!=='number'||!Number.isSafeInteger(value)||value<1||value>1000000)throw Error('Reported horizontal accuracy must be 1–1,000,000 mm.')
    out.horizontalAccuracyMm=value
-  }else if(key==='capturedOn'){
-   if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||value.startsWith('0000')||!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value)throw Error('Enter a valid imagery capture date.')
-   out.capturedOn=value
+  }else if(key==='capturedOn'||key==='externalAiUntil'||key==='localUseUntil'){
+   if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||value.startsWith('0000')||!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value)throw Error('Enter a valid imagery capture or permission date.')
+   out[key]=value
   }else if(key==='providerImageId'||key==='limitations'){
    if(typeof value!=='string'||!value.trim()||value.length>(key==='providerImageId'?120:500))throw Error('Invalid imagery '+key+'.')
    out[key]=value.trim()
@@ -25,7 +27,20 @@ export function parseImageCaptureMetadata(raw:unknown):ImageCaptureMetadata{
  if(!Object.keys(out).length)throw Error('Empty image capture metadata.')
  return out
 }
+export const isFictionalMapSample=(capture:ImageCaptureMetadata|undefined)=>capture?.providerImageId?.startsWith('fictional-map-roof-')===true
 export type ImageEvidence=ImageCalibration&{capture?:ImageCaptureMetadata;id:string;jobId:string;createdAt:string;filename:string;sha256:string;blob:Blob}
+// Permission dates are exclusive UTC dates, based on the operator's declared terms.
+export function imageUseStatus(evidence:{capture?:ImageCaptureMetadata;aiAllowed?:boolean},now=Date.now()){
+ const localUntil=evidence.capture?.localUseUntil
+ const externalUntil=evidence.capture?.externalAiUntil
+ const valid=(until:string|undefined)=>!until||now<Date.parse(until+'T00:00:00Z')
+ const local=valid(localUntil)
+ return {local,externalAi:local&&evidence.aiAllowed===true&&valid(externalUntil)}
+}
+export const hasImagePermissionDeadline=(capture:ImageCaptureMetadata|undefined)=>!!(capture?.localUseUntil||capture?.externalAiUntil)
+export function imageTraceFrame(evidence:Pick<ImageEvidence,'id'|'sha256'|'widthPx'|'heightPx'|'micrometresPerPixel'>){
+ return JSON.stringify([evidence.id,evidence.sha256,evidence.widthPx,evidence.heightPx,evidence.micrometresPerPixel])
+}
 export function validateImageCalibration(c:ImageCalibration):void{
  if(c.displayAndMeasureAllowed!==true||!c.sourceName.trim()||!c.licence.trim())throw Error('Confirm source, licence and permission for commercial display, storage and manual measurement.')
  if(typeof c.aiAllowed!=='boolean')throw Error('AI permission must be explicit.')

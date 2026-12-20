@@ -13,6 +13,13 @@ export function parseRate(raw:string):number|null{
  if(!/^\d{1,7}(?:\.\d{1,2})?$/.test(s))throw Error('Enter a nonnegative dollar amount with at most two decimal places.')
  const [whole,fraction='']=s.split('.');return Number(whole)*100+Number(fraction.padEnd(2,'0'))
 }
+function labourHundredths(raw:string):number{
+ const match=/^(\d{1,6})(?:\.(\d{1,2}))?$/.exec(raw.trim())
+ if(!match)throw Error('Enter labour hours as a positive number with up to two decimal places.')
+ const value=100*Number(match[1])+Number((match[2]??'').padEnd(2,'0'))
+ return integer(value,1,10000000,'Labour hours')
+}
+export function parseLabourHours(raw:string):number{return labourHundredths(raw)/100}
 export function validateProfile(p:MaterialProfile):MaterialProfile{
  if(!p.id||typeof p.name!=='string'||!p.name.trim()||p.name.length>160)throw Error('Material profile name is required.')
  integer(p.revision,1,1000000,'Profile revision');integer(p.coverWidthMm,1,10000,'Effective cover width')
@@ -38,13 +45,14 @@ export function buildEstimate(takeoff:TakeoffRevision,input:MaterialProfile,manu
  lengthLine('Ridge / hip capping',takeoff.result.cappingEstimateMm,profile.cappingRateCents,'ridge-hip-capping')
  for(const row of manual){
   if(!row.description.trim()||row.description.length>240)throw Error('Manual item description required.')
-  integer(row.quantity,1,100000,'Quantity');integer(row.unitRateCents,0,999999999,'Manual rate')
   const kind=row.kind
+  const quantity=kind==='labour'?labourHundredths(String(row.quantity)):integer(row.quantity,1,100000,'Quantity')
+  integer(row.unitRateCents,0,999999999,'Manual rate')
   if(kind!==undefined&&!Object.hasOwn(chargeKinds,kind))throw Error('Unknown manual charge category.')
   if((kind==='discount'||kind==='surcharge')&&row.quantity!==1)throw Error('Surcharges and discounts must be a fixed amount.')
   const rate=row.unitRateCents*(kind==='discount'?-1:1)
   lines.push({description:row.description.trim(),unit:kind==='labour'?'hour':'each',quantity:row.quantity,unitRateCents:rate,
-   amountCents:row.quantity*rate,source:'manual',...(kind?{chargeKind:kind}:{})})
+   amountCents:kind==='labour'?roundRatio(BigInt(quantity)*BigInt(rate),100n):quantity*rate,source:'manual',...(kind?{chargeKind:kind}:{})})
  }
  const subtotalCents=Number(lines.reduce((sum,l)=>sum+BigInt(l.amountCents),0n))
  if(subtotalCents<0)throw Error('Discounts exceed the estimate subtotal.')
