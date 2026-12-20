@@ -109,3 +109,5 @@ npm run build
 python3 -B -m unittest discover -s scripts -p test_roof_pilot_crop.py
 npx playwright test tests/native-roof-pilot.spec.ts tests/ai-outline.spec.ts
 ```
+
+In the editor, choose the roof PNG first, then **Fill capture details from manifest (optional)** to verify the exact bytes and fill editable calibration and source fields. Verify the actual rights yourself; the permission checkboxes stay unchecked. Open the manifest, field reference and Roboflow result files directly in the comparison, or paste JSON when needed. Files are read on-device; none of these controls runs inference or sends imagery.

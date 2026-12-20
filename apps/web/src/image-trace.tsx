@@ -7,7 +7,7 @@ import {parseGroundScale,validateImageCalibration,parseImageCaptureMetadata,trac
 import type {ImageEvidence} from '../../../packages/jobs/image-trace.ts'
 import {listImageEvidence,saveImageEvidence} from './job-store'
 import {parseRoofOutlineRun} from '../../../packages/jobs/ai-outline.ts'
-import {matchNativeRoofEvidence,parsePilotFieldReference,compareNativeRoofPilot} from '../../../packages/jobs/native-roof-pilot.ts'
+import {matchNativeRoofEvidence,parsePilotFieldReference,compareNativeRoofPilot,verifyNativeRoofCapture} from '../../../packages/jobs/native-roof-pilot.ts'
 import type {HostedOutline} from '../../../packages/jobs/hosted-outline.ts'
 import {loadSampleRoof,type SampleId} from './sample-roof-imagery'
 import type {AiOutlineReference} from '../../../packages/jobs/ai-outline.ts'
@@ -42,6 +42,8 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi,star
   restoreTrace({text,source:text.trim()?source:undefined})
  }
  const working=useRef(false)
+ const importedManifest=useRef<{sha:string;raw:string}|null>(null)
+
  const svg=useRef<SVGSVGElement>(null)
  const record=records?.find(row=>row.id===selected)
  let aiResult:ReturnType<typeof parseRoofOutlineRun>|null=null,aiError=''
@@ -49,6 +51,40 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi,star
  const matchingOutline=!!aiReference&&aiReference.runJson===runJson&&!!aiResult?.candidates[aiReference.candidateIndex]
  const pilotKey=JSON.stringify([record?.id,manifestJson,fieldJson])
  const pilot=pilotMode&&verifiedPilot?.key===pilotKey?verifiedPilot:undefined
+ async function readPilotFile(document:File|null,kind:'prefill'|'manifest'|'field'|'run'){
+  if(!document||disabled||working.current)return
+  const limit=kind==='run'?2000000:kind==='field'?30000:10000
+  working.current=true;setBusy(true);setPilotError('');setError('');setMessage('')
+  try{
+   if(document.size<1||document.size>limit)throw Error('The selected pilot JSON file is empty or too large.')
+   const raw=await document.text(),decoded:unknown=JSON.parse(raw)
+   if(kind==='prefill'){
+    if(!file||file.type!=='image/png'||file.size>10000000)throw Error('Choose the matching roof PNG first.')
+    const verified=await verifyNativeRoofCapture(await file.arrayBuffer(),decoded)
+    const c=verified.calibration
+    if(c.sourceName.length>240)throw Error('Image source must be at most 240 characters.')
+    importedManifest.current={sha:verified.imageSha256,raw}
+    setSource(c.sourceName);setLicence(c.licence);setScale(String(c.micrometresPerPixel/1000))
+    setProviderId(verified.capture.providerImageId);setCapturedOn(verified.capture.capturedOn)
+    setAccuracy(String(verified.capture.horizontalAccuracyMm))
+    setAllowed(false);setAiAllowed(false)
+    setMessage('Capture details filled. Review the source permissions before saving.')
+   }else if(!record)throw Error('Choose a saved image first.')
+   else if(kind==='manifest'){
+    await matchNativeRoofEvidence(record,decoded)
+    setManifestJson(raw);setReviewedOutline('')
+   }else if(kind==='field'){
+    setFieldJson(raw);setReviewedOutline('')
+   }else{
+    parseRoofOutlineRun(raw,record)
+    setRunJson(raw);setReviewedOutline('')
+   }
+  }catch(cause){
+   const message=cause instanceof Error?cause.message:'Could not read pilot file.'
+   if(kind==='manifest'||kind==='field')setPilotError(message)
+   else setError(message)
+  }finally{working.current=false;setBusy(false)}
+ }
  async function verifyPilot(){
   if(!record||working.current||disabled)return
   working.current=true;setBusy(true);setPilotError('');setVerifiedPilot(undefined);setReviewedOutline('')
@@ -60,7 +96,7 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi,star
   finally{working.current=false;setBusy(false)}
  }
 
- useEffect(()=>{setReviewedOutline('');setTrace('');setVertex(-1);setDrawing(false);setPast([]);setFuture([]);setRunJson('');setAiReference(undefined);setCloudConsent(false);setAccepted('');setZoom(1);setPilotMode(false);setManifestJson('');setFieldJson('');setVerifiedPilot(undefined);setPilotError('')},[selected])
+ useEffect(()=>{setReviewedOutline('');setTrace('');setVertex(-1);setDrawing(false);setPast([]);setFuture([]);setRunJson('');setAiReference(undefined);setCloudConsent(false);setAccepted('');setZoom(1);setPilotMode(false);setManifestJson(importedManifest.current?.sha===record?.sha256?importedManifest.current?.raw??'':'');setFieldJson('');setVerifiedPilot(undefined);setPilotError('')},[selected])
  useEffect(()=>{
   let active=true
   listImageEvidence(jobId).then(rows=>{if(active){setRecords(rows);setSelected(rows.find(row=>row.id===activeEvidenceId)?.id??rows[0]?.id??'')}},()=>{if(active)setError('Image evidence could not be loaded.')})
@@ -155,7 +191,8 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi,star
   {activeEvidenceId&&records&&!records.some(row=>row.id===activeEvidenceId)&&<p role="alert">Saved source image unavailable. Measurement retains evidence ID {activeEvidenceId}.</p>}
   <div className="actions"><label>Sample roof image <select value={sample} onChange={e=>setSample(e.target.value==='b'?'b':'a')} disabled={busy||disabled}><option value="a">Synthetic A</option><option value="b">Synthetic B</option></select></label><button type="button" disabled={busy||disabled||!records} onClick={()=>void useSample()}>{busy&&!file?'Preparing imagery…':'Load sample roof image'}</button></div>
   <form onSubmit={save}><fieldset disabled={busy||disabled||records===null}>
-   <div className="field"><label htmlFor="roof-image-file">Roof image file</label><input id="roof-image-file" type="file" accept="image/png,image/jpeg,image/webp" onChange={event=>{setFile(event.target.files?.[0]??null);setAllowed(false);setAiAllowed(false);setSource('');setLicence('');setScale('');setProviderId('');setCapturedOn('');setAccuracy('');setLimitations('')}}/></div>
+   <div className="field"><label htmlFor="roof-image-file">Roof image file</label><input id="roof-image-file" type="file" accept="image/png,image/jpeg,image/webp" onChange={event=>{importedManifest.current=null;setFile(event.target.files?.[0]??null);setAllowed(false);setAiAllowed(false);setSource('');setLicence('');setScale('');setProviderId('');setCapturedOn('');setAccuracy('');setLimitations('')}}/></div>
+   {file?.type==='image/png'&&<label>Fill capture details from manifest (optional) <input type="file" accept=".json,application/json" onChange={e=>{const chosen=e.currentTarget.files?.[0]??null;e.currentTarget.value='';void readPilotFile(chosen,'prefill')}}/></label>}
    <div className="field"><label htmlFor="roof-image-source">Image source</label><input id="roof-image-source" value={source} onChange={event=>setSource(event.target.value)} maxLength={240}/></div>
    <div className="field"><label htmlFor="roof-image-licence">Image licence or permission</label><textarea id="roof-image-licence" value={licence} onChange={event=>setLicence(event.target.value)} maxLength={1000}/></div>
    <div className="field"><label htmlFor="roof-image-scale">Ground scale (mm/pixel)</label><input id="roof-image-scale" inputMode="decimal" value={scale} onChange={event=>setScale(event.target.value)}/></div>
@@ -183,8 +220,10 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi,star
    </svg></div></>}
    {record.aiAllowed&&<section><label className="check-field"><input type="checkbox" checked={pilotMode} disabled={busy||disabled} onChange={e=>{setPilotMode(e.target.checked);setReviewedOutline('')}}/> Verify native survey pilot against independent field measurements</label>
     {pilotMode&&<fieldset disabled={busy||disabled}>
-     <p>Paste the native crop manifest and independent field/survey record for this exact image. No imagery is sent. Candidate and field-check corners must match; vertex numbers start at 1.</p>
+     <p>Open or paste the native crop manifest and independent field/survey record for this exact image. No imagery is sent. Candidate and field-check corners must match; vertex numbers start at 1.</p>
+     <label>Open native manifest file <input type="file" accept=".json,application/json" onChange={e=>{const chosen=e.currentTarget.files?.[0]??null;e.currentTarget.value='';void readPilotFile(chosen,'manifest')}}/></label>
      <label>Native pilot manifest JSON <textarea value={manifestJson} maxLength={10000} rows={4} onChange={e=>{setManifestJson(e.target.value);setReviewedOutline('');setPilotError('')}}/></label>
+     <label>Open independent field record file <input type="file" accept=".json,application/json" onChange={e=>{const chosen=e.currentTarget.files?.[0]??null;e.currentTarget.value='';void readPilotFile(chosen,'field')}}/></label>
      <label>Independent field record JSON <textarea value={fieldJson} maxLength={30000} rows={5} onChange={e=>{setFieldJson(e.target.value);setReviewedOutline('');setPilotError('')}}/></label>
      <button type="button" disabled={!manifestJson.trim()||!fieldJson.trim()} onClick={()=>void verifyPilot()}>Verify pilot capture and field record</button>
      {pilotError&&<p role="alert">{pilotError}</p>}
@@ -192,7 +231,7 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi,star
     </fieldset>}
    </section>}
    {record.aiAllowed&&runRoofAi&&!pilotMode&&<section><h3>Detect roof with AI</h3><p>Send the selected PNG (maximum 4 MB) through Supabase to Roboflow SAM 3. One attempt may consume credits; no automatic retry. Limits: 3 attempts per 24 hours, 10 per 30 days.</p><label className="check-field"><input type="checkbox" checked={cloudConsent} disabled={busy||disabled} onChange={e=>setCloudConsent(e.target.checked)}/> I authorise third-party processing of this exact image and confirm the source licence permits it.</label><button type="button" className="primary" disabled={!online||!cloudConsent||busy||disabled||record.blob.type!=='image/png'||record.blob.size>4000000} onClick={()=>void detect()}>{aiBusy?'Detecting roof…':'Detect roof with AI'}</button></section>}
-   {record.aiAllowed&&<details open={runJson?true:undefined}><summary>Import Roboflow roof candidates</summary><p>Paste the result JSON from the authorised SAM 3 pilot for this exact image. Select the correct building; Confidence is a model score, not measured accuracy. Low confidence or a wrong building? Reject it and trace manually. Outlines are not roof planes or pitch evidence.</p><label htmlFor="sam3-result">Roboflow pilot JSON</label><textarea id="sam3-result" rows={5} maxLength={2000000} value={runJson} disabled={busy||disabled} onChange={e=>{setRunJson(e.target.value);setReviewedOutline('')}}/>{aiError&&<p role="alert">{aiError}</p>}{aiResult&&<><p>{aiResult.candidates.length} valid candidates · {aiResult.rejected} rejected</p>{aiReference&&<button type="button" disabled={busy||disabled} onClick={()=>{if(window.confirm('Discard this candidate trace and continue manually? The saved image remains unchanged.')){editTrace('',undefined);setRunJson('')}}}>Reject candidate and trace manually</button>}{aiResult.candidates.map((c,i)=><button type="button" key={i} aria-pressed={matchingOutline&&aiReference?.candidateIndex===i} disabled={busy||disabled} onClick={()=>{editTrace(c.pixels.map(p=>p.x+','+p.y).join('\n'),{runJson,candidateIndex:i});setDrawing(false)}}>Preview candidate {i+1} ({Math.round(c.confidence*100)}%)</button>)}</>}</details>}
+   {record.aiAllowed&&<details open={runJson?true:undefined}><summary>Import Roboflow roof candidates</summary><p>Open or paste the result JSON from the authorised SAM 3 pilot for this exact image. Select the correct building; Confidence is a model score, not measured accuracy. Low confidence or a wrong building? Reject it and trace manually. Outlines are not roof planes or pitch evidence.</p><label>Open Roboflow result file <input type="file" accept=".json,application/json" disabled={busy||disabled} onChange={e=>{const chosen=e.currentTarget.files?.[0]??null;e.currentTarget.value='';void readPilotFile(chosen,'run')}}/></label><label htmlFor="sam3-result">Roboflow pilot JSON</label><textarea id="sam3-result" rows={5} maxLength={2000000} value={runJson} disabled={busy||disabled} onChange={e=>{setRunJson(e.target.value);setReviewedOutline('')}}/>{aiError&&<p role="alert">{aiError}</p>}{aiResult&&<><p>{aiResult.candidates.length} valid candidates · {aiResult.rejected} rejected</p>{aiReference&&<button type="button" disabled={busy||disabled} onClick={()=>{if(window.confirm('Discard this candidate trace and continue manually? The saved image remains unchanged.')){editTrace('',undefined);setRunJson('')}}}>Reject candidate and trace manually</button>}{aiResult.candidates.map((c,i)=><button type="button" key={i} aria-pressed={matchingOutline&&aiReference?.candidateIndex===i} disabled={busy||disabled} onClick={()=>{editTrace(c.pixels.map(p=>p.x+','+p.y).join('\n'),{runJson,candidateIndex:i});setDrawing(false)}}>Preview candidate {i+1} ({Math.round(c.confidence*100)}%)</button>)}</>}</details>}
    <div className="actions"><button type="button" disabled={busy||disabled} aria-pressed={drawing} onClick={()=>{setVertex(-1);setDrawing(v=>!v)}}>{drawing?'Stop adding vertices':'Start adding vertices'}</button><button type="button" disabled={!trace.trim()||busy||disabled} onClick={()=>editTrace(trace.trimEnd().split('\n').slice(0,-1).join('\n'))}>Undo last vertex</button><button type="button" disabled={!trace.trim()||busy||disabled} onClick={()=>editTrace('')}>Clear trace</button></div>
    <fieldset disabled={busy||disabled}>
     <label htmlFor="edit-vertex">Edit vertex</label><select id="edit-vertex" value={vertex} onChange={e=>{setDrawing(false);setVertex(Number(e.target.value))}}>

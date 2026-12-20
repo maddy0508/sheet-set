@@ -27,6 +27,7 @@ test('opens a new browser page offline after initial online setup and retains a 
 test('business settings are editable, persist locally and protect unsaved edits', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(page.getByLabel('ABN', { exact: true })).toHaveValue('')
   await page.getByLabel('Business name', { exact: true }).fill('Example Roofing')
   await page.getByLabel('ABN', { exact: true }).fill('Example ABN')
   await page.getByRole('button', { name: 'Save settings', exact: true }).click()
@@ -43,6 +44,12 @@ test('business settings are editable, persist locally and protect unsaved edits'
   await page.getByRole('navigation').getByRole('button', { name: 'Dashboard', exact: true }).click()
   await page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.getByLabel('Business name', { exact: true })).toHaveValue('Example Roofing')
+  await page.getByLabel('ABN', { exact: true }).fill('')
+  await page.getByRole('button', { name: 'Save settings', exact: true }).click()
+  await expect(page.getByText('Settings saved on this device', { exact: true })).toBeVisible()
+  await page.reload()
+  await page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(page.getByLabel('ABN', { exact: true })).toHaveValue('')
 })
 
 test('diagnostics retain only failure categories and can be cleared offline',async({page,context})=>{
