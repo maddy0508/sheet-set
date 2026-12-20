@@ -31,3 +31,7 @@ Run `node scripts/compare-roof-masks.mjs /path/to/approved-numeric-cases.json`. 
 ```
 
 Use zero-based row-major indices on identical crops. Replace truth with null when abstention is required and replace building and pixels with a nonempty reason for abstentions. Freeze dataset and model versions before comparison. Each case reports building selection, abstention and mask intersection over union. A lost correct selection, lost correct abstention, decreased IoU or change from missed to wrong building fails the comparison. Review regressions individually. This relative check establishes no absolute acceptance threshold. Plane and feature scoring, boundary distance, calibration and device benchmarking remain outstanding.
+
+### Operator check before applying the outline
+
+Preview a candidate on the source image and explicitly confirm that it is the correct building for the job. The model score is not a building match or an accuracy claim. Switching candidates, editing the trace or replacing the result requires a fresh confirmation. If the result JSON changes, its earlier AI trace cannot be used as manual geometry: reselect a valid candidate or reject the trace and start clean. The original image and AI response remain linked when the reviewed draft is saved. Fixture-only verification does not qualify local aerial rights or model accuracy.

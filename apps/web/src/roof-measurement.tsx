@@ -3,7 +3,7 @@ import {MeasurementRelease} from './measurement-release'
 import {GeometryReview} from './geometry-review'
 import {PitchConverter} from './pitch-converter'
 import {useEffect,useState,useRef,useMemo} from 'react'
-import {parseVertices,parsePitch} from '../../../packages/jobs/roof-geometry.ts'
+import {parseVertices,parsePitch,rectangleVertices} from '../../../packages/jobs/roof-geometry.ts'
 import type {PointMm,RoofMeasurementRevision} from '../../../packages/jobs/roof-geometry.ts'
 import {measureRoof} from '../../../packages/jobs/roof-model.ts'
 import type {RoofPlane,RoofTotals} from '../../../packages/jobs/roof-model.ts'
@@ -36,6 +36,9 @@ const fromPlane=(p:RoofPlane):Input=>({vertices:verticesText(p.vertices),pitch:p
 import type {Release} from '../../../packages/jobs/measurement-release.ts'
 export function RoofMeasurement({jobId,onDirty,runRoofAi,capture,online=true}:{capture?:'image'|'manual';online?:boolean;jobId:string;onDirty:(dirty:boolean)=>void;runRoofAi?:HostedOutline}){
  const [traceDirty,setTraceDirty]=useState(false)
+ const [rectangle,setRectangle]=useState({width:'',run:'',pitch:''})
+ const [rectangleError,setRectangleError]=useState('')
+
  const [release,setRelease]=useState<Release>()
  const [history,setHistory]=useState<RoofMeasurementRevision[]|null>(null)
  const [inputs,setInputs]=useState<Input[]>([blank()])
@@ -124,8 +127,10 @@ export function RoofMeasurement({jobId,onDirty,runRoofAi,capture,online=true}:{c
   void check()
   return ()=>{generation++;channel?.close();window.removeEventListener('focus',check)}
  },[jobId,history])
- useEffect(()=>{onDirty(dirty||traceDirty||busy||gestureActive);return()=>onDirty(false)},[dirty,traceDirty,busy,gestureActive,onDirty])
- useEffect(()=>{if(!dirty&&!traceDirty&&!busy&&!gestureActive)return;const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=''};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[dirty,traceDirty,busy,gestureActive])
+ const canUseRectangle=history!==null&&!latest&&!dirty&&!busy&&!gestureActive
+ const rectangleDirty=canUseRectangle&&Object.values(rectangle).some(v=>v.trim())
+ useEffect(()=>{onDirty(dirty||traceDirty||busy||gestureActive||rectangleDirty);return()=>onDirty(false)},[dirty,traceDirty,busy,gestureActive,rectangleDirty,onDirty])
+ useEffect(()=>{if(!dirty&&!traceDirty&&!busy&&!gestureActive&&!rectangleDirty)return;const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=''};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[dirty,traceDirty,busy,gestureActive,rectangleDirty])
  let planes:RoofPlane[]|null=null,result:RoofTotals|null=null,model3d:Roof3d|null=null,validation=''
  if(inputs.some(p=>p.vertices.trim())){
   try{planes=inputs.map((p,i)=>{try{return {vertices:parseVertices(p.vertices),pitchCentidegrees:parsePitch(p.pitch),fallAzimuthCentidegrees:parseFall(p.fall),anchorHeightMm:parseAnchor(p.anchor)}}catch(cause){throw Error('Plane '+(i+1)+': '+(cause instanceof Error?cause.message:'Invalid input'))}});result=measureRoof(planes);model3d=buildRoof3d(planes,result)}
@@ -142,6 +147,16 @@ export function RoofMeasurement({jobId,onDirty,runRoofAi,capture,online=true}:{c
  const changedPlanes=comparison?inputs.flatMap((p,i)=>{const old=comparisonInputs[i];return !old?['Plane '+(i+1)+' added']:[...(p.vertices!==old.vertices?['Plane '+(i+1)+' vertices changed']:[]),...(p.pitch!==old.pitch?['Plane '+(i+1)+' pitch '+(old.pitch||'unknown')+' → '+(p.pitch||'unknown')+'°']:[]),...(p.fall!==old.fall||p.anchor!==old.anchor?['Plane '+(i+1)+' 3D inputs changed']:[])]}):[]
  const baseline= comparison?(comparison.roofTotals??{planAreaMm2:comparison.measurement.planAreaMm2,surfaceAreaMm2:comparison.measurement.surfaceAreaMm2}):undefined
  const sourceArea=useMemo(()=>sourceInput?sourceInput.reduce((sum,p)=>sum+measurePlane(parseVertices(p.vertices),null).planAreaMm2,0):undefined,[sourceInput])
+ function useRectangle(){
+  if(!canUseRectangle)return
+  try{
+   const vertices=rectangleVertices(rectangle.width,rectangle.run)
+   const pitch=parsePitch(rectangle.pitch)
+   record({...snapshot(),selected:0,inputs:[{vertices:verticesText(vertices),pitch:pitch===null?'':String(pitch/100),fall:'180',anchor:'0'}]})
+   setRectangle({width:'',run:'',pitch:''});setRectangleError('')
+   setMessage('Rectangle entered. Check the dimensions and save the measurement draft.')
+  }catch(cause){setRectangleError(cause instanceof Error?cause.message:'Invalid rectangle.')}
+ }
  async function save(){
   if(topologyBlocked||gestureActive||freshness!=='current'||!planes||!result||!history||running.current)return
   running.current=true;setBusy(true);setError('');setMessage('')
@@ -156,6 +171,13 @@ export function RoofMeasurement({jobId,onDirty,runRoofAi,capture,online=true}:{c
   <p>Enter each plane's horizontal plan vertices in boundary order, using one common local X, Y reference for the entire roof. Split shared edges at matching vertices. Do not repeat the closing vertex. Enter known pitch separately for each plane.</p>
   {loadError?<><p role="alert">Measurement history could not be loaded.</p><button onClick={()=>{setLoadError(false);retry(n=>n+1)}}>Retry measurements</button></>:history===null?<p role="status">Loading measurement history…</p>:<>
    <p className="storage-status">{validated?'Validated locally for estimating · revision '+latest!.revision:sourceLabel}</p>
+   {canUseRectangle&&<details><summary>Quick rectangular roof plane</summary>
+    <p>For one measured rectangular plane. Enter the width along the eave and the horizontal run, not the length along the slope. Leave pitch blank if you haven’t measured it.</p>
+    <p>The rectangle uses a local frame aligned to the fall, with the eave as a zero-height reference. These are drawing coordinates, not a site bearing or surveyed height.</p>
+    {([['width','Width along the eave (mm)'],['run','Horizontal run from high edge to eave (mm)'],['pitch','Measured pitch (degrees)']] as const).map(([key,label])=><label key={key}>{label}<input inputMode={key==='pitch'?'decimal':'numeric'} value={rectangle[key]} onChange={e=>{setRectangle({...rectangle,[key]:e.target.value});setRectangleError('')}}/></label>)}
+    <button type="button" onClick={useRectangle}>Use rectangle</button>
+    {rectangleError&&<p role="alert">{rectangleError}</p>}
+   </details>}
    <ImportRoofProposal disabled={busy||gestureActive} onUse={(raw,proposal)=>{if(inputs.some(p=>p.vertices.trim())&&!window.confirm('Replace this roof draft with the imported source frame? Saved revisions remain unchanged.'))return;record({inputs:proposal.planes.map(fromPlane),selected:0,proposalJson:raw})}}/>
    {capture==='manual'&&<a href="#plane-vertices">Skip to manual roof coordinates</a>}
    <ImageTrace startOpen={capture==='image'} online={online} onDirty={setTraceDirty} runRoofAi={runRoofAi} jobId={jobId} activeEvidenceId={imageEvidenceId} disabled={busy||gestureActive} onUse={(id,vertices,ai)=>{const text=verticesText(vertices);if(id!==imageEvidenceId){if(inputs.some(p=>p.vertices.trim())&&!window.confirm('Replace the current roof draft with this image-frame plane? Saved revisions remain unchanged.'))return false;record({inputs:[{...blank(),vertices:text}],selected:0,imageEvidenceId:id,aiOutline:ai})}else {record({...snapshot(),inputs:inputs.map((p,i)=>i===selected?{...p,vertices:text}:p),aiOutline:ai??aiOutline,...(ai&&JSON.stringify(ai)!==JSON.stringify(aiOutline)?{baseRevision:undefined,operations:[]}: {})})}return true}}/>

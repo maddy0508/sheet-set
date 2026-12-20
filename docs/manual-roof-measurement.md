@@ -54,3 +54,7 @@ Open **Check plane … against field measurements**, choose the horizontal edge,
 Checks are included in encrypted device backups and are not synchronised to other devices. Sign-off is for estimating only, not manufacture. No default tolerance or measurement accuracy is inferred.
 
 A pitch-only edit does not clear a pending field discrepancy. The sign-off panel identifies the earlier revision and the exact edge that needs a new field check. It matches only a unique horizontal edge on an unchanged plan boundary in the same source frame, regardless of where vertex numbering starts. A later in-tolerance recheck of that same edge resolves the earlier block. If the match is not unique or the boundary changed, the panel flags the earlier comparison for manual review rather than carrying its values to different geometry.
+
+### Enter one measured rectangular plane without plotting points
+
+For a new job with an empty roof, open **Quick rectangular roof plane**. Enter the width along the eave, the horizontal plan run (not the slope length) and measured pitch, if known. **Use rectangle** fills the normal draft editor using a local frame aligned to the fall and an arbitrary zero at the eave. The inputs are not a surveyed height or compass bearing. Review the outline, **Save measurement draft**, then use the existing draft takeoff and pricing controls. This does not modify a saved revision, invent pitch, or sign anything off. Use the regular roof editor for more than one plane or an irregular boundary.

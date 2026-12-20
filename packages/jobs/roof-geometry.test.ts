@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import { measurePlane, parseVertices, parsePitch } from './roof-geometry.ts'
+import { measurePlane, parseVertices, parsePitch, rectangleVertices } from './roof-geometry.ts'
 const rect=[{x:0,y:0},{x:10000,y:0},{x:10000,y:5000},{x:0,y:5000}]
 test('rectangle in millimetres has exact projected area and perimeter',()=>{
  const m=measurePlane(rect,0)
@@ -44,4 +44,15 @@ test('numeric entry preserves integer millimetres and explicit blank pitch',()=>
  assert.equal(parsePitch(''),null)
  assert.throws(()=>parseVertices('0,0\n1e3,0\n0,200'))
  assert.throws(()=>parsePitch('30.123'))
+})
+
+test('quick rectangle converts only positive whole horizontal millimetres',()=>{
+ const vertices=rectangleVertices(' 10000 ','5000')
+ assert.deepEqual(vertices,rect)
+ assert.equal(measurePlane(vertices,null).planAreaMm2,50000000)
+ assert.equal(measurePlane(vertices,null).surfaceAreaMm2,null)
+ for(const invalid of ['','0','-2','1.5','1e4','1000001']){
+  assert.throws(()=>rectangleVertices(invalid,'5000'),/Eave width/)
+  assert.throws(()=>rectangleVertices('10000',invalid),/Horizontal run/)
+ }
 })

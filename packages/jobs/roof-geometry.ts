@@ -16,6 +16,16 @@ export function parseVertices(text:string):PointMm[]{
     return {x:Number(match[1]),y:Number(match[2])}
   })
 }
+export function rectangleVertices(widthText:string,horizontalRunText:string):PointMm[]{
+  function dimension(text:string,label:string){
+    const value=text.trim(),mm=Number(value)
+    if(!/^\d+$/.test(value)||!Number.isSafeInteger(mm)||mm<1||mm>MAX_COORD)
+      throw Error(label+' must be positive whole millimetres (1 to 1,000,000).')
+    return mm
+  }
+  const width=dimension(widthText,'Eave width'),run=dimension(horizontalRunText,'Horizontal run')
+  return [{x:0,y:0},{x:width,y:0},{x:width,y:run},{x:0,y:run}]
+}
 export function parsePitch(text:string):number|null{
   const value=text.trim()
   if(!value)return null

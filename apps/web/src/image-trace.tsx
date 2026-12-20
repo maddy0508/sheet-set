@@ -20,6 +20,7 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi,star
  const [allowed,setAllowed]=useState(false),[aiAllowed,setAiAllowed]=useState(false),[busy,setBusy]=useState(false)
  const [message,setMessage]=useState(''),[error,setError]=useState(''),[trace,setTrace]=useState(''),[drawing,setDrawing]=useState(false),[url,setUrl]=useState('')
  const [runJson,setRunJson]=useState(''),[aiReference,setAiReference]=useState<AiOutlineReference|undefined>(undefined)
+ const [reviewedOutline,setReviewedOutline]=useState('')
  const [cloudConsent,setCloudConsent]=useState(false),[aiBusy,setAiBusy]=useState(false)
  type Step={text:string;source?:AiOutlineReference}
  const [past,setPast]=useState<Step[]>([]),[future,setFuture]=useState<Step[]>([])
@@ -29,7 +30,7 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi,star
  const mayReplace=()=>!trace.trim()||accepted===traceKey||window.confirm('Discard the unsaved image trace and switch image? Saved measurements are unchanged.')
  const step={text:trace,source:aiReference}
  function restoreTrace(next:Step){
-  setTrace(next.text);setAiReference(next.source);setVertex(-1)
+  setTrace(next.text);setAiReference(next.source);setVertex(-1);setReviewedOutline('')
  }
  function editTrace(text:string,source=aiReference){
   setPast([...past.slice(-49),step]);setFuture([])
@@ -40,7 +41,9 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi,star
  const record=records?.find(row=>row.id===selected)
  let aiResult:ReturnType<typeof parseRoofOutlineRun>|null=null,aiError=''
  if(runJson.trim()&&record){try{aiResult=parseRoofOutlineRun(runJson,record)}catch(cause){aiError=cause instanceof Error?cause.message:'Invalid AI result.'}}
- useEffect(()=>{setTrace('');setVertex(-1);setDrawing(false);setPast([]);setFuture([]);setRunJson('');setAiReference(undefined);setCloudConsent(false);setAccepted('');setZoom(1)},[selected])
+ const matchingOutline=!!aiReference&&aiReference.runJson===runJson&&!!aiResult?.candidates[aiReference.candidateIndex]
+ const outlineReady=!aiReference||(matchingOutline&&reviewedOutline===traceKey)
+ useEffect(()=>{setReviewedOutline('');setTrace('');setVertex(-1);setDrawing(false);setPast([]);setFuture([]);setRunJson('');setAiReference(undefined);setCloudConsent(false);setAccepted('');setZoom(1)},[selected])
  useEffect(()=>{
   let active=true
   listImageEvidence(jobId).then(rows=>{if(active){setRecords(rows);setSelected(rows.find(row=>row.id===activeEvidenceId)?.id??rows[0]?.id??'')}},()=>{if(active)setError('Image evidence could not be loaded.')})
@@ -53,7 +56,7 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi,star
  },[record])
  async function detect(){
   if(!record||!online||!runRoofAi||!cloudConsent||working.current||disabled)return
-  working.current=true;setBusy(true);setAiBusy(true);setError('');setMessage('');setCloudConsent(false)
+  working.current=true;setBusy(true);setAiBusy(true);setError('');setMessage('');setCloudConsent(false);setReviewedOutline('')
   try{const raw=await runRoofAi(record,true);setRunJson(raw);setMessage('AI candidates received. Review before using.')}
   catch(cause){reportFailure('inference');setError(cause instanceof Error?cause.message:'AI request failed.')}
   finally{working.current=false;setBusy(false);setAiBusy(false)}
@@ -149,7 +152,7 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi,star
     {pixels.map((p,i)=><circle key={i} cx={p.x} cy={p.y} r={Math.max(record.widthPx,record.heightPx)/100} fill={i===vertex?'#ffb548':'#fff'}/>)}
    </svg></div></>}
    {record.aiAllowed&&runRoofAi&&<section><h3>Detect roof with AI</h3><p>Send the selected PNG (maximum 4 MB) through Supabase to Roboflow SAM 3. One attempt may consume credits; no automatic retry. Limits: 3 attempts per 24 hours, 10 per 30 days.</p><label className="check-field"><input type="checkbox" checked={cloudConsent} disabled={busy||disabled} onChange={e=>setCloudConsent(e.target.checked)}/> I authorise third-party processing of this exact image and confirm the source licence permits it.</label><button type="button" className="primary" disabled={!online||!cloudConsent||busy||disabled||record.blob.type!=='image/png'||record.blob.size>4000000} onClick={()=>void detect()}>{aiBusy?'Detecting roof…':'Detect roof with AI'}</button></section>}
-   {record.aiAllowed&&<details open={runJson?true:undefined}><summary>Import Roboflow roof candidates</summary><p>Paste the result JSON from the authorised SAM 3 pilot for this exact image. Select the correct building; Confidence is a model score, not measured accuracy. Low confidence or a wrong building? Reject it and trace manually. Outlines are not roof planes or pitch evidence.</p><label htmlFor="sam3-result">Roboflow pilot JSON</label><textarea id="sam3-result" rows={5} maxLength={2000000} value={runJson} disabled={busy||disabled} onChange={e=>{setRunJson(e.target.value);setAiReference(undefined)}}/>{aiError&&<p role="alert">{aiError}</p>}{aiResult&&<><p>{aiResult.candidates.length} valid candidates · {aiResult.rejected} rejected</p>{aiReference&&<button type="button" disabled={busy||disabled} onClick={()=>{if(window.confirm('Discard this candidate trace and continue manually? The saved image remains unchanged.')){editTrace('',undefined);setRunJson('')}}}>Reject candidate and trace manually</button>}{aiResult.candidates.map((c,i)=><button type="button" key={i} disabled={busy||disabled} onClick={()=>{editTrace(c.pixels.map(p=>p.x+','+p.y).join('\n'),{runJson,candidateIndex:i});setDrawing(false)}}>Preview candidate {i+1} ({Math.round(c.confidence*100)}%)</button>)}</>}</details>}
+   {record.aiAllowed&&<details open={runJson?true:undefined}><summary>Import Roboflow roof candidates</summary><p>Paste the result JSON from the authorised SAM 3 pilot for this exact image. Select the correct building; Confidence is a model score, not measured accuracy. Low confidence or a wrong building? Reject it and trace manually. Outlines are not roof planes or pitch evidence.</p><label htmlFor="sam3-result">Roboflow pilot JSON</label><textarea id="sam3-result" rows={5} maxLength={2000000} value={runJson} disabled={busy||disabled} onChange={e=>{setRunJson(e.target.value);setReviewedOutline('')}}/>{aiError&&<p role="alert">{aiError}</p>}{aiResult&&<><p>{aiResult.candidates.length} valid candidates · {aiResult.rejected} rejected</p>{aiReference&&<button type="button" disabled={busy||disabled} onClick={()=>{if(window.confirm('Discard this candidate trace and continue manually? The saved image remains unchanged.')){editTrace('',undefined);setRunJson('')}}}>Reject candidate and trace manually</button>}{aiResult.candidates.map((c,i)=><button type="button" key={i} aria-pressed={matchingOutline&&aiReference?.candidateIndex===i} disabled={busy||disabled} onClick={()=>{editTrace(c.pixels.map(p=>p.x+','+p.y).join('\n'),{runJson,candidateIndex:i});setDrawing(false)}}>Preview candidate {i+1} ({Math.round(c.confidence*100)}%)</button>)}</>}</details>}
    <div className="actions"><button type="button" disabled={busy||disabled} aria-pressed={drawing} onClick={()=>{setVertex(-1);setDrawing(v=>!v)}}>{drawing?'Stop adding vertices':'Start adding vertices'}</button><button type="button" disabled={!trace.trim()||busy||disabled} onClick={()=>editTrace(trace.trimEnd().split('\n').slice(0,-1).join('\n'))}>Undo last vertex</button><button type="button" disabled={!trace.trim()||busy||disabled} onClick={()=>editTrace('')}>Clear trace</button></div>
    <fieldset disabled={busy||disabled}>
     <label htmlFor="edit-vertex">Edit vertex</label><select id="edit-vertex" value={vertex} onChange={e=>{setDrawing(false);setVertex(Number(e.target.value))}}>
@@ -166,7 +169,11 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi,star
    </fieldset>
    <div className="field"><label htmlFor="roof-image-trace">Trace pixel vertices</label><textarea id="roof-image-trace" rows={5} value={trace} onChange={event=>editTrace(event.target.value)} disabled={busy||disabled} placeholder={'0,0\n100,0\n100,50\n0,50'}/></div>
    {validation&&<p role="alert">{validation}</p>}
-   <button className="primary" type="button" disabled={!local||busy||disabled} onClick={()=>{if(local&&onUse(record.id,local,aiReference)){setAccepted(traceKey);setDrawing(false)}}}>Use traced plane</button>
+   {aiReference&&<div>
+    {matchingOutline?<p>Reviewing candidate {aiReference.candidateIndex+1} on this exact image. A higher score does not prove it is the right roof.</p>:<p role="alert">The AI result changed. Select a candidate from this result or clear the trace and start manually.</p>}
+    <label className="check-field"><input type="checkbox" disabled={!matchingOutline||!local||busy||disabled} checked={matchingOutline&&reviewedOutline===traceKey} onChange={e=>setReviewedOutline(e.target.checked?traceKey:'')}/> I checked that this outline is on the correct building for this job.</label>
+   </div>}
+   <button className="primary" type="button" disabled={!local||!outlineReady||busy||disabled} onClick={()=>{if(local&&outlineReady&&onUse(record.id,local,aiReference)){setAccepted(traceKey);setDrawing(false)}}}>Use traced plane</button>
    <p className="muted">Trace is temporary until used in a measurement draft. Confirm geometry and save separately. Scale and source permissions are operator-supplied, not independently certified.</p>
   </>}
  </details>

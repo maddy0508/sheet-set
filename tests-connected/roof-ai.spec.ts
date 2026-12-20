@@ -47,6 +47,8 @@ test('connected operator explicitly sends calibrated image and reviews the retur
  await expect(detect).toBeDisabled()
  expect(inferenceCount).toBe(1)
  await page.getByRole('button',{name:'Preview candidate 1 (91%)',exact:true}).click()
+ await expect(page.getByRole('button',{name:'Use traced plane',exact:true})).toBeDisabled()
+ await page.getByLabel('I checked that this outline is on the correct building for this job.',{exact:true}).check()
  await page.getByRole('button',{name:'Use traced plane',exact:true}).click()
  await expect(page.getByText('50.00 m²',{exact:true})).toBeVisible()
  await expect(page.getByLabel('Pitch (degrees)',{exact:true})).toHaveValue('')
