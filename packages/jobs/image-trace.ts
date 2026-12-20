@@ -1,7 +1,31 @@
 import {measurePlane} from './roof-geometry.ts'
 import type {PointMm} from './roof-geometry.ts'
 export type ImageCalibration={widthPx:number;heightPx:number;micrometresPerPixel:number;sourceName:string;licence:string;displayAndMeasureAllowed:boolean;aiAllowed:boolean}
-export type ImageEvidence=ImageCalibration&{id:string;jobId:string;createdAt:string;filename:string;sha256:string;blob:Blob}
+export type ImageCaptureMetadata={
+ providerImageId?:string
+ capturedOn?:string
+ horizontalAccuracyMm?:number
+ limitations?:string
+}
+export function parseImageCaptureMetadata(raw:unknown):ImageCaptureMetadata{
+ if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Invalid image capture metadata.')
+ const r=raw as Record<string,unknown>,out:ImageCaptureMetadata={}
+ for(const [key,value] of Object.entries(r)){
+  if(key==='horizontalAccuracyMm'){
+   if(typeof value!=='number'||!Number.isSafeInteger(value)||value<1||value>1000000)throw Error('Reported horizontal accuracy must be 1–1,000,000 mm.')
+   out.horizontalAccuracyMm=value
+  }else if(key==='capturedOn'){
+   if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||value.startsWith('0000')||!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value)throw Error('Enter a valid imagery capture date.')
+   out.capturedOn=value
+  }else if(key==='providerImageId'||key==='limitations'){
+   if(typeof value!=='string'||!value.trim()||value.length>(key==='providerImageId'?120:500))throw Error('Invalid imagery '+key+'.')
+   out[key]=value.trim()
+  }else throw Error('Unknown image capture metadata field.')
+ }
+ if(!Object.keys(out).length)throw Error('Empty image capture metadata.')
+ return out
+}
+export type ImageEvidence=ImageCalibration&{capture?:ImageCaptureMetadata;id:string;jobId:string;createdAt:string;filename:string;sha256:string;blob:Blob}
 export function validateImageCalibration(c:ImageCalibration):void{
  if(c.displayAndMeasureAllowed!==true||!c.sourceName.trim()||!c.licence.trim())throw Error('Confirm source, licence and permission for commercial display, storage and manual measurement.')
  if(typeof c.aiAllowed!=='boolean')throw Error('AI permission must be explicit.')

@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import type {RoofMeasurementRevision} from '../../../packages/jobs/roof-geometry.ts'
-import {listRoofMeasurements} from './job-store'
+import {listRoofMeasurements,listImageEvidence} from './job-store'
 
 export function RoofPlanExport({jobId,history}:{jobId:string;history:RoofMeasurementRevision[]}){
  const [selection,setSelection]=useState(''),[busy,setBusy]=useState(false),[status,setStatus]=useState('')
@@ -12,7 +12,8 @@ export function RoofPlanExport({jobId,history}:{jobId:string;history:RoofMeasure
    const row=(await listRoofMeasurements(jobId)).find(row=>row.id===chosen.id)
    if(!row||JSON.stringify(row)!==JSON.stringify(chosen))throw Error('Saved revision changed or is unavailable. Reopen the job and try again.')
    const {renderDraftRoofPlan}=await import('../../../packages/jobs/roof-plan-pdf.ts')
-   const bytes=await renderDraftRoofPlan(row)
+   const source=row.imageEvidenceId?(await listImageEvidence(jobId).catch(()=>[])).find(e=>e.id===row.imageEvidenceId):undefined
+   const bytes=await renderDraftRoofPlan(row,source)
    const url=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:'application/pdf'}))
    try{
     const link=document.createElement('a')

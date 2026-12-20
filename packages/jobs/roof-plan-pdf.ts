@@ -1,5 +1,6 @@
 import {PDFDocument,PageSizes,StandardFonts,rgb} from 'pdf-lib'
 import type {RoofMeasurementRevision} from './roof-geometry.ts'
+import type {ImageEvidence} from './image-trace.ts'
 import {measureRoof} from './roof-model.ts'
 const pt=72/25.4
 const drawingWidth=480,drawingHeight=270
@@ -13,7 +14,7 @@ export function roofPlanScale(widthMm:number,heightMm:number){
  const barMm=[5,2,1,.5].map(n=>n*barMagnitude).find(n=>n<=maxBar)!
  return {denominator,pointsPerMm,barMm}
 }
-export async function renderDraftRoofPlan(row:RoofMeasurementRevision):Promise<Uint8Array>{
+export async function renderDraftRoofPlan(row:RoofMeasurementRevision,image?:Pick<ImageEvidence,'id'|'jobId'|'sourceName'|'capture'|'micrometresPerPixel'>):Promise<Uint8Array>{
  const planes=row.planes??[{vertices:row.vertices,pitchCentidegrees:row.pitchCentidegrees}]
  const total=measureRoof(planes)
  const all=planes.flatMap(p=>p.vertices)
@@ -39,6 +40,15 @@ export async function renderDraftRoofPlan(row:RoofMeasurementRevision):Promise<U
   }
   else text('Source: manual field geometry',36,738,9)
   text('Draft only - no measurement release or manufacturing approval is represented.',36,724,9)
+  if(row.imageEvidenceId){
+   const source=image?.id===row.imageEvidenceId&&image.jobId===row.jobId
+    ?'Source: '+image.sourceName+' | '+(image.capture?.capturedOn??'date unknown')+' | '+image.micrometresPerPixel/1000+' mm/px'
+    :'Source image unavailable; evidence reference retained'
+   const value=source.replace(/[^ -~]/g,'?')
+   let count=value.length
+   while(count>0&&font.widthOfTextAtSize(value.slice(0,count)+(count<value.length?'...':''),8)>page.getWidth()-72)count--
+   text(value.slice(0,count)+(count<value.length?'...':''),36,713,8)
+  }
   text('Sheet Set | Saved revision '+row.revision+' | Page '+pageNumber,36,24,9)
  }
  header()

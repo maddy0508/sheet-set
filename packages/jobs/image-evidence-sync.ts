@@ -1,4 +1,4 @@
-import {validateImageCalibration} from './image-trace.ts'
+import {validateImageCalibration,parseImageCaptureMetadata} from './image-trace.ts'
 import type {ImageEvidence} from './image-trace.ts'
 export type EvidenceManifest=Omit<ImageEvidence,'blob'>&{sizeBytes:number;mimeType:string}
 export const chunkSize=1000000
@@ -12,10 +12,13 @@ export function chunkCount(size:number):number{
 export function parseEvidenceMetadata(raw:unknown):EvidenceManifest{
  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Invalid image metadata.')
  const r=raw as EvidenceManifest
- if(Object.keys(r).length!==keys.length||keys.some(k=>!Object.hasOwn(r,k))||!uuid(r.id)||!uuid(r.jobId)||typeof r.createdAt!=='string'||!Number.isFinite(Date.parse(r.createdAt))||typeof r.filename!=='string'||!r.filename.trim()||r.filename.length>255||typeof r.sourceName!=='string'||r.sourceName.length>240||typeof r.licence!=='string'||r.licence.length>1000||typeof r.sha256!=='string'||!/^[0-9a-f]{64}$/.test(r.sha256)||!['image/png','image/jpeg','image/webp'].includes(r.mimeType))throw Error('Invalid image metadata.')
+ if(Object.keys(r).length!==keys.length+Number(Object.hasOwn(r,'capture'))||keys.some(k=>!Object.hasOwn(r,k))||!uuid(r.id)||!uuid(r.jobId)||typeof r.createdAt!=='string'||!Number.isFinite(Date.parse(r.createdAt))||typeof r.filename!=='string'||!r.filename.trim()||r.filename.length>255||typeof r.sourceName!=='string'||r.sourceName.length>240||typeof r.licence!=='string'||r.licence.length>1000||typeof r.sha256!=='string'||!/^[0-9a-f]{64}$/.test(r.sha256)||!['image/png','image/jpeg','image/webp'].includes(r.mimeType))throw Error('Invalid image metadata.')
  chunkCount(r.sizeBytes)
  validateImageCalibration(r)
- return Object.fromEntries(keys.map(k=>[k,r[k]])) as EvidenceManifest
+ const {id,jobId,createdAt,filename,widthPx,heightPx,micrometresPerPixel,sourceName,licence,displayAndMeasureAllowed,aiAllowed,sha256,sizeBytes,mimeType}=r
+ const parsed:EvidenceManifest={id,jobId,createdAt,filename,widthPx,heightPx,micrometresPerPixel,sourceName,licence,displayAndMeasureAllowed,aiAllowed,sha256,sizeBytes,mimeType}
+ if(Object.hasOwn(r,'capture'))parsed.capture=parseImageCaptureMetadata(r.capture)
+ return parsed
 }
 export function parseEvidenceManifest(raw:unknown):EvidenceManifest[]{
  if(!Array.isArray(raw)||raw.length>1000)throw Error('Image manifest limit.')
@@ -23,7 +26,7 @@ export function parseEvidenceManifest(raw:unknown):EvidenceManifest[]{
  if(new Set(rows.map(r=>r.id)).size!==rows.length)throw Error('Duplicate image evidence ID.')
  return rows
 }
-export function evidenceEqual(a:EvidenceManifest,b:EvidenceManifest):boolean{return keys.every(k=>a[k]===b[k])}
+export function evidenceEqual(a:EvidenceManifest,b:EvidenceManifest):boolean{return keys.every(k=>a[k]===b[k])&&!!a.capture===!!b.capture&&(['providerImageId','capturedOn','horizontalAccuracyMm','limitations'] as const).every(k=>a.capture?.[k]===b.capture?.[k])}
 async function validateBlob(blob:Blob,m:EvidenceManifest){
  if(blob.size!==m.sizeBytes||blob.type!==m.mimeType)throw Error('Image byte count or MIME type mismatch.')
  const bytes=await blob.arrayBuffer(),prefix=new Uint8Array(bytes,0,Math.min(bytes.byteLength,12))

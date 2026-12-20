@@ -113,6 +113,10 @@ test('two independent browser sessions use real PostgreSQL RPCs, recover conflic
   await p.getByLabel('Image source',{exact:true}).fill('Synthetic fixture')
   await p.getByLabel('Image licence or permission',{exact:true}).fill('Test fixture generated locally')
   await p.getByLabel('Ground scale (mm/pixel)',{exact:true}).fill('100')
+  await p.getByText('Optional imagery provenance',{exact:true}).click()
+  await p.getByLabel('Provider image ID',{exact:true}).fill('TRIAL-ORTHO-1')
+  await p.getByLabel('Image capture date',{exact:true}).fill('2025-12-09')
+  await p.getByLabel('Reported horizontal accuracy (mm)',{exact:true}).fill('125')
   await p.getByLabel('I confirm this is a calibrated orthorectified image and commercial display, storage and manual measurement are permitted.',{exact:true}).check()
   await button(p,'Save image evidence').click();await expect(p.getByText('Image evidence saved on this device',{exact:true})).toBeVisible()
   await p.getByLabel('Plane vertices (mm)',{exact:true}).fill('0,0\n10000,0\n10000,5000\n0,5000')
@@ -190,6 +194,7 @@ test('two independent browser sessions use real PostgreSQL RPCs, recover conflic
   await expect(b.p.getByText('Draft · measurement r1',{exact:true})).toBeVisible()
   await expect(b.p.getByText(/^Released r/)).toHaveCount(0)
   expect(await evidenceHash(b.p)).toBe(hash)
+  expect((await rows(b.p,'imageEvidence'))[0].capture).toEqual({providerImageId:'TRIAL-ORTHO-1',capturedOn:'2025-12-09',horizontalAccuracyMm:125})
   await expect(b.p.getByText('Recorded invoice TRIAL-001',{exact:true})).toBeVisible()
   await b.p.getByLabel('Payment received ($)',{exact:true}).fill('200');await b.p.getByLabel('Payment reference',{exact:true}).fill('Synthetic payment')
   await b.p.getByLabel('Received date',{exact:true}).fill('2026-12-18');await button(b.p,'Record payment').click()
@@ -300,6 +305,7 @@ test('two independent browser sessions use real PostgreSQL RPCs, recover conflic
    await expect(c.p.getByRole('heading',{name:'Operator sign-in'})).toBeVisible({timeout:15000})
    await signIn(c.p,false);await ledger(c.p);await expect(c.p.getByText('paid',{exact:true})).toBeVisible()
    expect(await evidenceHash(c.p)).toBe(hash)
+   expect((await rows(c.p,'imageEvidence'))[0].capture).toEqual({providerImageId:'TRIAL-ORTHO-1',capturedOn:'2025-12-09',horizontalAccuracyMm:125})
    for(const store of ['customers','properties','jobs','propertyLocations','roofMeasurements','takeoffs','estimates','commercial','settings','materialProfiles','syncConflicts']){
     expect(await rows(c.p,store)).toEqual(await rows(source,store))
    }

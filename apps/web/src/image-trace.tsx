@@ -3,14 +3,18 @@ import {useEffect,useState,useRef} from 'react'
 import type {FormEvent,MouseEvent} from 'react'
 import {parseVertices} from '../../../packages/jobs/roof-geometry.ts'
 import type {PointMm} from '../../../packages/jobs/roof-geometry.ts'
-import {parseGroundScale,validateImageCalibration,traceToLocalPlane} from '../../../packages/jobs/image-trace.ts'
+import {parseGroundScale,validateImageCalibration,parseImageCaptureMetadata,traceToLocalPlane} from '../../../packages/jobs/image-trace.ts'
 import type {ImageEvidence} from '../../../packages/jobs/image-trace.ts'
 import {listImageEvidence,saveImageEvidence} from './job-store'
 import {parseRoofOutlineRun} from '../../../packages/jobs/ai-outline.ts'
 import type {HostedOutline} from '../../../packages/jobs/hosted-outline.ts'
+import {loadSampleRoof,type SampleId} from './sample-roof-imagery'
 import type {AiOutlineReference} from '../../../packages/jobs/ai-outline.ts'
 
-export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi}:{runRoofAi?:HostedOutline;jobId:string;activeEvidenceId?:string;onUse:(id:string,vertices:PointMm[],ai?:AiOutlineReference)=>void;disabled:boolean}){
+export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi,startOpen,online=true,onDirty}:{runRoofAi?:HostedOutline;jobId:string;activeEvidenceId?:string;startOpen?:boolean;online?:boolean;onDirty?:(dirty:boolean)=>void;onUse:(id:string,vertices:PointMm[],ai?:AiOutlineReference)=>boolean;disabled:boolean}){
+ const [zoom,setZoom]=useState(1)
+ const [sample,setSample]=useState<SampleId>('a'),[accepted,setAccepted]=useState(''),[retry,setRetry]=useState(0)
+ const [providerId,setProviderId]=useState(''),[capturedOn,setCapturedOn]=useState(''),[accuracy,setAccuracy]=useState(''),[limitations,setLimitations]=useState('')
  const [records,setRecords]=useState<ImageEvidence[]|null>(null),[selected,setSelected]=useState('')
  const [file,setFile]=useState<File|null>(null),[source,setSource]=useState(''),[licence,setLicence]=useState(''),[scale,setScale]=useState('')
  const [allowed,setAllowed]=useState(false),[aiAllowed,setAiAllowed]=useState(false),[busy,setBusy]=useState(false)
@@ -20,6 +24,9 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi}:{ru
  type Step={text:string;source?:AiOutlineReference}
  const [past,setPast]=useState<Step[]>([]),[future,setFuture]=useState<Step[]>([])
  const [vertex,setVertex]=useState(-1),[snap,setSnap]=useState(false)
+ const traceKey=JSON.stringify([trace,aiReference])
+ useEffect(()=>{onDirty?.(!!trace.trim()&&accepted!==traceKey);return()=>onDirty?.(false)},[trace,accepted,traceKey,onDirty])
+ const mayReplace=()=>!trace.trim()||accepted===traceKey||window.confirm('Discard the unsaved image trace and switch image? Saved measurements are unchanged.')
  const step={text:trace,source:aiReference}
  function restoreTrace(next:Step){
   setTrace(next.text);setAiReference(next.source);setVertex(-1)
@@ -33,43 +40,60 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi}:{ru
  const record=records?.find(row=>row.id===selected)
  let aiResult:ReturnType<typeof parseRoofOutlineRun>|null=null,aiError=''
  if(runJson.trim()&&record){try{aiResult=parseRoofOutlineRun(runJson,record)}catch(cause){aiError=cause instanceof Error?cause.message:'Invalid AI result.'}}
- useEffect(()=>{setTrace('');setVertex(-1);setDrawing(false);setPast([]);setFuture([]);setRunJson('');setAiReference(undefined);setCloudConsent(false)},[selected])
+ useEffect(()=>{setTrace('');setVertex(-1);setDrawing(false);setPast([]);setFuture([]);setRunJson('');setAiReference(undefined);setCloudConsent(false);setAccepted('');setZoom(1)},[selected])
  useEffect(()=>{
   let active=true
   listImageEvidence(jobId).then(rows=>{if(active){setRecords(rows);setSelected(rows.find(row=>row.id===activeEvidenceId)?.id??rows[0]?.id??'')}},()=>{if(active)setError('Image evidence could not be loaded.')})
   return()=>{active=false}
- },[jobId,activeEvidenceId])
+ },[jobId,activeEvidenceId,retry])
  useEffect(()=>{
   if(!record){setUrl('');return}
   const objectUrl=URL.createObjectURL(record.blob)
   setUrl(objectUrl);return()=>URL.revokeObjectURL(objectUrl)
  },[record])
  async function detect(){
-  if(!record||!runRoofAi||!cloudConsent||working.current||disabled)return
-  working.current=true;setBusy(true);setAiBusy(true);setError('');setTrace('');setVertex(-1);setDrawing(false);setPast([]);setFuture([]);setRunJson('');setAiReference(undefined);setCloudConsent(false)
+  if(!record||!online||!runRoofAi||!cloudConsent||working.current||disabled)return
+  working.current=true;setBusy(true);setAiBusy(true);setError('');setMessage('');setCloudConsent(false)
   try{const raw=await runRoofAi(record,true);setRunJson(raw);setMessage('AI candidates received. Review before using.')}
   catch(cause){reportFailure('inference');setError(cause instanceof Error?cause.message:'AI request failed.')}
   finally{working.current=false;setBusy(false);setAiBusy(false)}
  }
+ async function storeImage(file:File,capture?:SampleId){
+  if(!records)return
+  const localSample=capture!==undefined
+  if(!localSample&&(!allowed||!source.trim()||!licence.trim()))throw Error('Confirm image source and measurement rights first.')
+  if(file.size<1||file.size>10000000||!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('Use a PNG, JPEG or WebP raster under 10 MB.')
+  const bitmap=await createImageBitmap(file)
+  const widthPx=bitmap.width,heightPx=bitmap.height
+  bitmap.close()
+  const c={widthPx,heightPx,micrometresPerPixel:localSample?50000:parseGroundScale(scale),sourceName:localSample?'Sheet Set synthetic sample':source.trim(),licence:localSample?'Synthetic sample; local display, storage and measurement. Not real imagery.':licence.trim(),displayAndMeasureAllowed:true,aiAllowed:!localSample&&aiAllowed}
+  validateImageCalibration(c)
+  const hash=await crypto.subtle.digest('SHA-256',await file.arrayBuffer())
+  const metadata=localSample?{providerImageId:'synthetic-roof-'+capture+'-v1',limitations:'Synthetic sample only; not real roof imagery.'}:{
+   ...(providerId.trim()?{providerImageId:providerId.trim()}:{}),...(capturedOn?{capturedOn}:{}),
+   ...(accuracy.trim()?{horizontalAccuracyMm:Number(accuracy)}:{}),...(limitations.trim()?{limitations:limitations.trim()}:{}),
+  }
+  const next:ImageEvidence={...c,...(Object.keys(metadata).length?{capture:parseImageCaptureMetadata(metadata)}:{}),id:crypto.randomUUID(),jobId,createdAt:new Date().toISOString(),filename:file.name,sha256:Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join(''),blob:file}
+  await saveImageEvidence(next)
+  setRecords([next,...records]);setSelected(next.id);setMessage('Image evidence saved on this device')
+ }
  async function save(event:FormEvent<HTMLFormElement>){
   event.preventDefault()
-  if(working.current||disabled||!file||!records)return
+  if(working.current||disabled||!file||!records||!mayReplace())return
   working.current=true;setBusy(true);setError('');setMessage('')
-  try{
-   if(!allowed||!source.trim()||!licence.trim())throw Error('Confirm image source and measurement rights first.')
-   if(file.size<1||file.size>10000000||!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('Use a PNG, JPEG or WebP raster under 10 MB.')
-   const bitmap=await createImageBitmap(file)
-   const widthPx=bitmap.width,heightPx=bitmap.height
-   bitmap.close()
-   const c={widthPx,heightPx,micrometresPerPixel:parseGroundScale(scale),sourceName:source.trim(),licence:licence.trim(),displayAndMeasureAllowed:allowed,aiAllowed}
-   validateImageCalibration(c)
-   const hash=await crypto.subtle.digest('SHA-256',await file.arrayBuffer())
-   const next:ImageEvidence={...c,id:crypto.randomUUID(),jobId,createdAt:new Date().toISOString(),filename:file.name,sha256:Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join(''),blob:file}
-   await saveImageEvidence(next)
-   setRecords([next,...records]);setSelected(next.id);setTrace('');setDrawing(false);setMessage('Image evidence saved on this device')
-  }catch(cause){reportFailure('image');setError(cause instanceof Error?cause.message:'Could not save image evidence.')}
+  try{await storeImage(file)}
+  catch(cause){reportFailure('image');setError(cause instanceof Error?cause.message:'Could not save image evidence.')}
   finally{working.current=false;setBusy(false)}
  }
+ async function useSample(){
+  if(working.current||disabled||!records||!mayReplace())return
+  working.current=true;setBusy(true);setError('');setMessage('Preparing sample image…')
+  try{await storeImage(await loadSampleRoof(sample),sample)}
+  catch{setMessage('');setError('Sample imagery could not be loaded. Retry or enter measurements manually.')}
+  finally{working.current=false;setBusy(false)}
+ }
+ let scaleUsable=false
+ try{const value=parseGroundScale(scale);scaleUsable=value>=1&&value<=1000000}catch{/* Uncalibrated images cannot produce geometry. */}
  let pixels:PointMm[]=[],local:PointMm[]|null=null,validation=''
  if(trace.trim()&&record){
   try{pixels=parseVertices(trace);local=traceToLocalPlane(record,pixels)}catch(cause){validation=cause instanceof Error?cause.message:'Invalid trace.'}
@@ -90,27 +114,42 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi}:{ru
   if(vertex>=0)editTrace(pixels.map((p,i)=>i===vertex?x+','+y:p.x+','+p.y).join('\n'))
   else editTrace(trace.trim()?trace.trimEnd()+'\n'+x+','+y:x+','+y)
  }
- return <details className="image-trace"><summary>Calibrated image tracing</summary>
+ return <details className="image-trace" open={startOpen||undefined}><summary>Calibrated image tracing</summary>
   <p>Use only an orthorectified raster with a known ground scale and permission for commercial storage, display and measurement. Pixels map to a local image frame, not a georeferenced map. Connected mode can send a permitted PNG to Roboflow only with explicit consent for each request. Local mode supports importing pilot results.</p>
+  <p>Live aerial coverage is not configured. {online?'Use a permitted local image or a synthetic sample.':'Offline: saved local images and manual measurements are available.'} <a href="#plane-vertices">Trace manually without an image</a></p>
+  {records===null&&!error&&<p role="status">Loading saved imagery…</p>}
+  {records===null&&error&&<button onClick={()=>{setError('');setRetry(n=>n+1)}}>Retry saved imagery</button>}
+  {activeEvidenceId&&records&&!records.some(row=>row.id===activeEvidenceId)&&<p role="alert">Saved source image unavailable. Measurement retains evidence ID {activeEvidenceId}.</p>}
+  <div className="actions"><label>Sample roof image <select value={sample} onChange={e=>setSample(e.target.value==='b'?'b':'a')} disabled={busy||disabled}><option value="a">Synthetic A</option><option value="b">Synthetic B</option></select></label><button type="button" disabled={busy||disabled||!records} onClick={()=>void useSample()}>{busy&&!file?'Preparing imagery…':'Load sample roof image'}</button></div>
   <form onSubmit={save}><fieldset disabled={busy||disabled||records===null}>
-   <div className="field"><label htmlFor="roof-image-file">Roof image file</label><input id="roof-image-file" type="file" accept="image/png,image/jpeg,image/webp" onChange={event=>setFile(event.target.files?.[0]??null)}/></div>
+   <div className="field"><label htmlFor="roof-image-file">Roof image file</label><input id="roof-image-file" type="file" accept="image/png,image/jpeg,image/webp" onChange={event=>{setFile(event.target.files?.[0]??null);setAllowed(false);setAiAllowed(false);setSource('');setLicence('');setScale('');setProviderId('');setCapturedOn('');setAccuracy('');setLimitations('')}}/></div>
    <div className="field"><label htmlFor="roof-image-source">Image source</label><input id="roof-image-source" value={source} onChange={event=>setSource(event.target.value)} maxLength={240}/></div>
    <div className="field"><label htmlFor="roof-image-licence">Image licence or permission</label><textarea id="roof-image-licence" value={licence} onChange={event=>setLicence(event.target.value)} maxLength={1000}/></div>
    <div className="field"><label htmlFor="roof-image-scale">Ground scale (mm/pixel)</label><input id="roof-image-scale" inputMode="decimal" value={scale} onChange={event=>setScale(event.target.value)}/></div>
+   <details><summary>Optional imagery provenance</summary>
+    <label>Provider image ID <input value={providerId} onChange={e=>setProviderId(e.target.value)} maxLength={120}/></label>
+    <label>Image capture date <input type="date" value={capturedOn} onChange={e=>setCapturedOn(e.target.value)}/></label>
+    <label>Reported horizontal accuracy (mm) <input inputMode="numeric" value={accuracy} onChange={e=>setAccuracy(e.target.value)}/></label>
+    <label>Known imagery limitations <textarea value={limitations} onChange={e=>setLimitations(e.target.value)} maxLength={500}/></label>
+   </details>
    <label className="check-field"><input type="checkbox" checked={allowed} onChange={event=>setAllowed(event.target.checked)}/> I confirm this is a calibrated orthorectified image and commercial display, storage and manual measurement are permitted.</label>
    <label className="check-field"><input type="checkbox" checked={aiAllowed} onChange={event=>setAiAllowed(event.target.checked)}/> The source licence also explicitly permits commercial AI analysis (recorded for proposal imports).</label>
-   <button className="primary" type="submit" disabled={!file||!allowed||!source.trim()||!licence.trim()||!scale.trim()}>Save image evidence</button>
+   <button className="primary" type="submit" disabled={!file||!allowed||!source.trim()||!licence.trim()||!scaleUsable}>Save image evidence</button>
+   {file&&!scaleUsable&&<p role="status">{scale.trim()?'Use a positive ground scale no greater than 1000 mm/pixel.':'Ground scale is required for image-derived dimensions.'} Manual measurements remain available.</p>}
   </fieldset></form>
   {message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}
-  {records!==null&&records.length>0&&<><label htmlFor="roof-image-selected">Saved image evidence</label><select id="roof-image-selected" value={selected} disabled={busy||disabled} onChange={event=>{setSelected(event.target.value);setTrace('');setDrawing(false)}}>{records.map(row=><option key={row.id} value={row.id}>{row.filename} · {row.sourceName}</option>)}</select></>}
-  {record&&<><p className="muted">{record.widthPx} × {record.heightPx} px · {record.micrometresPerPixel/1000} mm/pixel · {record.sourceName} · AI permission: {record.aiAllowed?'operator attested':'not granted'}</p>
-   {url&&<svg ref={svg} className="roof-drawing trace-canvas" viewBox={'0 0 '+record.widthPx+' '+record.heightPx} role="img" aria-label="Calibrated roof image and tracing overlay" onClick={click} style={{cursor:drawing||vertex>=0?'crosshair':'default'}}>
+  {records!==null&&records.length>0&&<><label htmlFor="roof-image-selected">Saved image evidence</label><select id="roof-image-selected" value={selected} disabled={busy||disabled} onChange={event=>{if(mayReplace())setSelected(event.target.value)}}>{records.map(row=><option key={row.id} value={row.id}>{row.filename} · {row.sourceName}</option>)}</select></>}
+  {record&&<><p className="muted">Image: {record.filename} · evidence {record.id} · provider image ID {record.capture?.providerImageId??'unknown'} · local image frame (no map CRS)</p>
+   <p className="muted">Capture date: {record.capture?.capturedOn??'unknown'} · horizontal accuracy: {record.capture?.horizontalAccuracyMm===undefined?'unknown':record.capture.horizontalAccuracyMm+' mm (reported)'} · {record.capture?.limitations??'limitations unknown'}</p>
+   <p className="muted">{record.widthPx} × {record.heightPx} px · {record.micrometresPerPixel/1000} mm/pixel · {record.sourceName} · {record.licence} · AI permission: {record.aiAllowed?'operator attested':'not granted'}</p>
+   {url&&<><label htmlFor="image-trace-zoom">Image zoom</label><select id="image-trace-zoom" value={zoom} onChange={e=>setZoom(Number(e.target.value))}><option value={1}>Fit</option><option value={2}>2×</option><option value={3}>3×</option></select>
+   <div className="trace-scroll"><svg ref={svg} className="roof-drawing trace-canvas" viewBox={'0 0 '+record.widthPx+' '+record.heightPx} role="img" aria-label="Calibrated roof image and tracing overlay" onClick={click} style={{cursor:drawing||vertex>=0?'crosshair':'default',width:(zoom*100)+'%',maxHeight:zoom===1?undefined:'none'}}>
     <image href={url} x="0" y="0" width={record.widthPx} height={record.heightPx}/>
     <polygon points={pixels.map(p=>p.x+','+p.y).join(' ')} fill="#1fb6c9" fillOpacity=".25" stroke="#1fb6c9" strokeWidth="2" vectorEffect="non-scaling-stroke"/>
     {pixels.map((p,i)=><circle key={i} cx={p.x} cy={p.y} r={Math.max(record.widthPx,record.heightPx)/100} fill={i===vertex?'#ffb548':'#fff'}/>)}
-   </svg>}
-   {record.aiAllowed&&runRoofAi&&<section><h3>Detect roof with AI</h3><p>Send the selected PNG (maximum 4 MB) through Supabase to Roboflow SAM 3. One attempt may consume credits; no automatic retry. Limits: 3 attempts per 24 hours, 10 per 30 days.</p><label className="check-field"><input type="checkbox" checked={cloudConsent} disabled={busy||disabled} onChange={e=>setCloudConsent(e.target.checked)}/> I authorise third-party processing of this exact image and confirm the source licence permits it.</label><button type="button" className="primary" disabled={!cloudConsent||busy||disabled||record.blob.type!=='image/png'||record.blob.size>4000000} onClick={()=>void detect()}>{aiBusy?'Detecting roof…':'Detect roof with AI'}</button></section>}
-   {record.aiAllowed&&<details open={runJson?true:undefined}><summary>Import Roboflow roof candidates</summary><p>Paste the result JSON from the authorised SAM 3 pilot for this exact image. Select the correct building; confidence is a model score, not measured accuracy. Outlines are not roof planes or pitch evidence.</p><label htmlFor="sam3-result">Roboflow pilot JSON</label><textarea id="sam3-result" rows={5} maxLength={2000000} value={runJson} disabled={busy||disabled} onChange={e=>{setRunJson(e.target.value);setAiReference(undefined)}}/>{aiError&&<p role="alert">{aiError}</p>}{aiResult&&<><p>{aiResult.candidates.length} valid candidates · {aiResult.rejected} rejected</p>{aiResult.candidates.map((c,i)=><button type="button" key={i} disabled={busy||disabled} onClick={()=>{editTrace(c.pixels.map(p=>p.x+','+p.y).join('\n'),{runJson,candidateIndex:i});setDrawing(false)}}>Preview candidate {i+1} ({Math.round(c.confidence*100)}%)</button>)}</>}</details>}
+   </svg></div></>}
+   {record.aiAllowed&&runRoofAi&&<section><h3>Detect roof with AI</h3><p>Send the selected PNG (maximum 4 MB) through Supabase to Roboflow SAM 3. One attempt may consume credits; no automatic retry. Limits: 3 attempts per 24 hours, 10 per 30 days.</p><label className="check-field"><input type="checkbox" checked={cloudConsent} disabled={busy||disabled} onChange={e=>setCloudConsent(e.target.checked)}/> I authorise third-party processing of this exact image and confirm the source licence permits it.</label><button type="button" className="primary" disabled={!online||!cloudConsent||busy||disabled||record.blob.type!=='image/png'||record.blob.size>4000000} onClick={()=>void detect()}>{aiBusy?'Detecting roof…':'Detect roof with AI'}</button></section>}
+   {record.aiAllowed&&<details open={runJson?true:undefined}><summary>Import Roboflow roof candidates</summary><p>Paste the result JSON from the authorised SAM 3 pilot for this exact image. Select the correct building; Confidence is a model score, not measured accuracy. Low confidence or a wrong building? Reject it and trace manually. Outlines are not roof planes or pitch evidence.</p><label htmlFor="sam3-result">Roboflow pilot JSON</label><textarea id="sam3-result" rows={5} maxLength={2000000} value={runJson} disabled={busy||disabled} onChange={e=>{setRunJson(e.target.value);setAiReference(undefined)}}/>{aiError&&<p role="alert">{aiError}</p>}{aiResult&&<><p>{aiResult.candidates.length} valid candidates · {aiResult.rejected} rejected</p>{aiReference&&<button type="button" disabled={busy||disabled} onClick={()=>{if(window.confirm('Discard this candidate trace and continue manually? The saved image remains unchanged.')){editTrace('',undefined);setRunJson('')}}}>Reject candidate and trace manually</button>}{aiResult.candidates.map((c,i)=><button type="button" key={i} disabled={busy||disabled} onClick={()=>{editTrace(c.pixels.map(p=>p.x+','+p.y).join('\n'),{runJson,candidateIndex:i});setDrawing(false)}}>Preview candidate {i+1} ({Math.round(c.confidence*100)}%)</button>)}</>}</details>}
    <div className="actions"><button type="button" disabled={busy||disabled} aria-pressed={drawing} onClick={()=>{setVertex(-1);setDrawing(v=>!v)}}>{drawing?'Stop adding vertices':'Start adding vertices'}</button><button type="button" disabled={!trace.trim()||busy||disabled} onClick={()=>editTrace(trace.trimEnd().split('\n').slice(0,-1).join('\n'))}>Undo last vertex</button><button type="button" disabled={!trace.trim()||busy||disabled} onClick={()=>editTrace('')}>Clear trace</button></div>
    <fieldset disabled={busy||disabled}>
     <label htmlFor="edit-vertex">Edit vertex</label><select id="edit-vertex" value={vertex} onChange={e=>{setDrawing(false);setVertex(Number(e.target.value))}}>
@@ -127,7 +166,7 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi}:{ru
    </fieldset>
    <div className="field"><label htmlFor="roof-image-trace">Trace pixel vertices</label><textarea id="roof-image-trace" rows={5} value={trace} onChange={event=>editTrace(event.target.value)} disabled={busy||disabled} placeholder={'0,0\n100,0\n100,50\n0,50'}/></div>
    {validation&&<p role="alert">{validation}</p>}
-   <button className="primary" type="button" disabled={!local||busy||disabled} onClick={()=>{if(local){onUse(record.id,local,aiReference);setDrawing(false)}}}>Use traced plane</button>
+   <button className="primary" type="button" disabled={!local||busy||disabled} onClick={()=>{if(local&&onUse(record.id,local,aiReference)){setAccepted(traceKey);setDrawing(false)}}}>Use traced plane</button>
    <p className="muted">Trace is temporary until used in a measurement draft. Confirm geometry and save separately. Scale and source permissions are operator-supplied, not independently certified.</p>
   </>}
  </details>

@@ -29,3 +29,15 @@ test('chunk boundaries stay bounded and cannot omit or read surplus bytes',async
  assert.equal(Buffer.from(await encodeEvidenceChunk(large,1),'base64').length,1)
  await assert.rejects(encodeEvidenceChunk(large,2))
 })
+
+test('capture provenance survives byte round-trip and detects a changed reported capture',async()=>{
+ const capture={providerImageId:'ORTHO-21',capturedOn:'2025-12-09',horizontalAccuracyMm:125,limitations:'Operator provided'}
+ const media={...source,capture}
+ const manifest=await describeEvidence(media)
+ assert.deepEqual(manifest.capture,capture)
+ const restored=await assembleEvidence(manifest,[await encodeEvidenceChunk(source.blob,0)])
+ assert.deepEqual(restored.capture,capture)
+ assert.equal(evidenceEqual(manifest,{...manifest,capture:{...capture,horizontalAccuracyMm:250}}),false)
+ assert.throws(()=>parseEvidenceManifest([{...manifest,capture:{...capture,capturedOn:'2025-02-30'}}]))
+ assert.throws(()=>parseEvidenceManifest([{...manifest,capture:{...capture,aiAllowed:true}}]))
+})

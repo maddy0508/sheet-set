@@ -22,7 +22,7 @@ import type {AiOutlineReference} from '../../../packages/jobs/ai-outline.ts'
 import {parseModelProposal} from '../../../packages/jobs/roof-proposal.ts'
 import {deriveRoofTakeoff} from '../../../packages/jobs/roof-takeoff.ts'
 import type {TakeoffRevision,TakeoffSettings} from '../../../packages/jobs/roof-takeoff.ts'
-import {validateImageCalibration} from '../../../packages/jobs/image-trace.ts'
+import {validateImageCalibration,parseImageCaptureMetadata} from '../../../packages/jobs/image-trace.ts'
 import type {ImageEvidence} from '../../../packages/jobs/image-trace.ts'
 import type { Locator, PropertyLocationRevision } from '../../../packages/jobs/address-search.ts'
 import {measureRoof} from '../../../packages/jobs/roof-model.ts'
@@ -357,6 +357,7 @@ export async function listImageEvidence(jobId:string):Promise<ImageEvidence[]>{
 }
 export async function saveImageEvidence(record:ImageEvidence):Promise<void>{
  validateImageCalibration(record)
+ if(record.capture)record={...record,capture:parseImageCaptureMetadata(record.capture)}
  if(!record.blob.size||record.blob.size>10000000||!['image/png','image/jpeg','image/webp'].includes(record.blob.type)||! /^[0-9a-f]{64}$/.test(record.sha256))throw Error('Invalid local image evidence.')
  const db=await openDatabase()
  try{

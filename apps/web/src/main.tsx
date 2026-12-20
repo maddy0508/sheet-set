@@ -27,7 +27,7 @@ const emptyInput: JobInput = { customerName: '', address: '', notes: '' }
 const statuses: JobStatus[] = ['draft', 'active', 'completed', 'archived']
 const statusLabel = (status: JobStatus) => status[0]!.toUpperCase() + status.slice(1)
 
-type Screen = { name: 'dashboard' | 'jobs' | 'maps' | 'settings' | 'new' } | { name: 'detail'; record: JobRecord; commercial?:boolean|{kind:'quote'|'invoice';reference:string} }
+type Screen = { name: 'dashboard' | 'jobs' | 'maps' | 'settings' | 'new' } | { name: 'detail'; record: JobRecord; capture?: 'image'|'manual'; commercial?:boolean|{kind:'quote'|'invoice';reference:string} }
 type Records = { state: 'loading' | 'error' } | { state: 'ready'; rows: JobRecord[] }
 
 function App({connected}:{connected?:ConnectedControls}) {
@@ -165,7 +165,7 @@ function App({connected}:{connected?:ConnectedControls}) {
       </header>
       <main inert={connection.restarting} className={screen.name==='maps'?'map-screen':undefined}>
         {(screen.name==='jobs'||screen.name==='dashboard')&&lookup==='error'&&<p role="alert">Quote and invoice lookup unavailable. <button onClick={()=>retryLoad(n=>n+1)}>Retry lookup</button></p>}
-        {screen.name === 'maps' && <><h1 className="map-heading" ref={heading} tabIndex={-1}>Maps</h1><Suspense fallback={<p role="status">Loading Maps…</p>}><MapsWorkspace key={connected?.syncVersion??0} rows={rows} initialJobId={mapJobId} online={connection.online} onDirty={setMapDirty} onOpenJob={record=>{if(mapDirty&&!window.confirm('Discard unconfirmed property location?'))return;setScreen({name:'detail',record})}} onNewJob={()=>setScreen({name:'new'})}/></Suspense></>}
+        {screen.name === 'maps' && <><h1 className="map-heading" ref={heading} tabIndex={-1}>Maps</h1><Suspense fallback={<p role="status">Loading Maps…</p>}><MapsWorkspace key={connected?.syncVersion??0} rows={rows} initialJobId={mapJobId} online={connection.online} onDirty={setMapDirty} onOpenJob={(record,capture)=>{if(mapDirty&&!window.confirm('Discard unconfirmed property location?'))return;setScreen({name:'detail',record,capture})}} onNewJob={()=>setScreen({name:'new'})}/></Suspense></>}
         {screen.name === 'settings' && <><h1 className="section-title" ref={heading} tabIndex={-1}>Settings</h1><fieldset disabled={connected?.busy}><Settings key={connected?.syncVersion??0} connected={!!connected} onDirty={setSettingsDirty} /></fieldset></>}
         {screen.name === 'dashboard' && <>
           <div className="page-heading"><h1 ref={heading} tabIndex={-1}>Dashboard</h1><button className="primary" disabled={records.state !== 'ready'} onClick={() => setScreen({ name: 'new' })}>{draft ? 'Resume draft' : 'New job'}</button></div>
@@ -282,7 +282,7 @@ function App({connected}:{connected?:ConnectedControls}) {
               </dl>
             </div>
             <div className="panel detail"><button onClick={()=>{if(!confirmUpdateExit()||(!connection.updateReady&&measurementDirty&&!window.confirm('Discard unsaved measurement changes?')))return;setMapJobId(screen.record.job.id);setScreen({name:'maps'})}}>Locate property on map</button></div>
-            <JobChanged.Provider value={record=>jobSaved(record,false)}><OpenCommercial.Provider value={screen.commercial??false}><RoofMeasurement key={screen.record.job.id} jobId={screen.record.job.id} onDirty={setMeasurementDirty} runRoofAi={connected?.runRoofAi} /></OpenCommercial.Provider></JobChanged.Provider>
+            <JobChanged.Provider value={record=>jobSaved(record,false)}><OpenCommercial.Provider value={screen.commercial??false}><RoofMeasurement key={screen.record.job.id} jobId={screen.record.job.id} onDirty={setMeasurementDirty} capture={screen.capture} online={connection.online} runRoofAi={connected?.runRoofAi} /></OpenCommercial.Provider></JobChanged.Provider>
             <JobEditor key={screen.record.job.id + ':' + (screen.record.job.revision ?? 0)} record={screen.record} rows={rows} onSaved={record => jobSaved(record, false)} />
             <JobActivity key={'timeline:'+screen.record.job.id+":"+(screen.record.job.revision??0)} record={screen.record}/>
           </>

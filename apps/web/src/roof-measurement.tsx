@@ -33,7 +33,8 @@ type Draft={inputs:Input[];selected:number;baseRevision?:SourceRevision;operatio
 const verticesText=(points:PointMm[])=>points.map(p=>p.x+','+p.y).join('\n')
 const fromPlane=(p:RoofPlane):Input=>({vertices:verticesText(p.vertices),pitch:p.pitchCentidegrees===null?'':String(p.pitchCentidegrees/100),fall:p.fallAzimuthCentidegrees===undefined?'':String(p.fallAzimuthCentidegrees/100),anchor:p.anchorHeightMm===undefined?'':String(p.anchorHeightMm)})
 import type {Release} from '../../../packages/jobs/measurement-release.ts'
-export function RoofMeasurement({jobId,onDirty,runRoofAi}:{jobId:string;onDirty:(dirty:boolean)=>void;runRoofAi?:HostedOutline}){
+export function RoofMeasurement({jobId,onDirty,runRoofAi,capture,online=true}:{capture?:'image'|'manual';online?:boolean;jobId:string;onDirty:(dirty:boolean)=>void;runRoofAi?:HostedOutline}){
+ const [traceDirty,setTraceDirty]=useState(false)
  const [release,setRelease]=useState<Release>()
  const [history,setHistory]=useState<RoofMeasurementRevision[]|null>(null)
  const [inputs,setInputs]=useState<Input[]>([blank()])
@@ -97,8 +98,8 @@ export function RoofMeasurement({jobId,onDirty,runRoofAi}:{jobId:string;onDirty:
   void check()
   return ()=>{generation++;channel?.close();window.removeEventListener('focus',check)}
  },[jobId,history])
- useEffect(()=>{onDirty(dirty||busy||gestureActive);return()=>onDirty(false)},[dirty,busy,gestureActive,onDirty])
- useEffect(()=>{if(!dirty&&!busy&&!gestureActive)return;const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=''};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[dirty,busy,gestureActive])
+ useEffect(()=>{onDirty(dirty||traceDirty||busy||gestureActive);return()=>onDirty(false)},[dirty,traceDirty,busy,gestureActive,onDirty])
+ useEffect(()=>{if(!dirty&&!traceDirty&&!busy&&!gestureActive)return;const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=''};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[dirty,traceDirty,busy,gestureActive])
  let planes:RoofPlane[]|null=null,result:RoofTotals|null=null,model3d:Roof3d|null=null,validation=''
  if(inputs.some(p=>p.vertices.trim())){
   try{planes=inputs.map((p,i)=>{try{return {vertices:parseVertices(p.vertices),pitchCentidegrees:parsePitch(p.pitch),fallAzimuthCentidegrees:parseFall(p.fall),anchorHeightMm:parseAnchor(p.anchor)}}catch(cause){throw Error('Plane '+(i+1)+': '+(cause instanceof Error?cause.message:'Invalid input'))}});result=measureRoof(planes);model3d=buildRoof3d(planes,result)}
@@ -130,7 +131,8 @@ export function RoofMeasurement({jobId,onDirty,runRoofAi}:{jobId:string;onDirty:
   {loadError?<><p role="alert">Measurement history could not be loaded.</p><button onClick={()=>{setLoadError(false);retry(n=>n+1)}}>Retry measurements</button></>:history===null?<p role="status">Loading measurement history…</p>:<>
    <p className="storage-status">{validated?'Validated locally for estimating · revision '+latest!.revision:sourceLabel}</p>
    <ImportRoofProposal disabled={busy||gestureActive} onUse={(raw,proposal)=>{if(inputs.some(p=>p.vertices.trim())&&!window.confirm('Replace this roof draft with the imported source frame? Saved revisions remain unchanged.'))return;record({inputs:proposal.planes.map(fromPlane),selected:0,proposalJson:raw})}}/>
-   <ImageTrace runRoofAi={runRoofAi} jobId={jobId} activeEvidenceId={imageEvidenceId} disabled={busy||gestureActive} onUse={(id,vertices,ai)=>{const text=verticesText(vertices);if(id!==imageEvidenceId){if(inputs.some(p=>p.vertices.trim())&&!window.confirm('Replace the current roof draft with this image-frame plane? Saved revisions remain unchanged.'))return;record({inputs:[{...blank(),vertices:text}],selected:0,imageEvidenceId:id,aiOutline:ai})}else {record({...snapshot(),inputs:inputs.map((p,i)=>i===selected?{...p,vertices:text}:p),aiOutline:ai??aiOutline,...(ai&&JSON.stringify(ai)!==JSON.stringify(aiOutline)?{baseRevision:undefined,operations:[]}: {})})}}}/>
+   {capture==='manual'&&<a href="#plane-vertices">Skip to manual roof coordinates</a>}
+   <ImageTrace startOpen={capture==='image'} online={online} onDirty={setTraceDirty} runRoofAi={runRoofAi} jobId={jobId} activeEvidenceId={imageEvidenceId} disabled={busy||gestureActive} onUse={(id,vertices,ai)=>{const text=verticesText(vertices);if(id!==imageEvidenceId){if(inputs.some(p=>p.vertices.trim())&&!window.confirm('Replace the current roof draft with this image-frame plane? Saved revisions remain unchanged.'))return false;record({inputs:[{...blank(),vertices:text}],selected:0,imageEvidenceId:id,aiOutline:ai})}else {record({...snapshot(),inputs:inputs.map((p,i)=>i===selected?{...p,vertices:text}:p),aiOutline:ai??aiOutline,...(ai&&JSON.stringify(ai)!==JSON.stringify(aiOutline)?{baseRevision:undefined,operations:[]}: {})})}return true}}/>
    {(imageEvidenceId||proposalJson)&&<button type="button" disabled={busy||gestureActive} onClick={()=>{if(window.confirm('Start a new manual local frame? Saved revisions remain unchanged.'))record({inputs:[blank()],selected:0})}}>Start new manual roof frame</button>}
    {sourceInput&&<div><p>Original {aiSource?'AI proposal':'imported model'} retained separately. {sourceArea!==undefined&&'Original plan area '+fmt(sourceArea)+'.'} {result&&sourceArea!==undefined&&'Current minus original: '+fmt(result.planAreaMm2-sourceArea)+'.'}</p><button type="button" disabled={busy||gestureActive||matchesSource} onClick={()=>{if(window.confirm('Restore the untouched source as a new draft? Recorded revisions and evidence remain unchanged.'))record({...snapshot(),inputs:sourceInput,selected:0,operations:[]})}}>Restore original proposal as draft</button></div>}
    <fieldset disabled={busy||gestureActive}>

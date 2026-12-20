@@ -48,7 +48,7 @@ function MapViewport({online,location,picking,onPick}:{online:boolean;location:L
    </div>
  </section>
 }
-export function MapsWorkspace({rows,initialJobId,online,onDirty,onOpenJob,onNewJob}:{rows:JobRecord[];initialJobId:string|null;online:boolean;onDirty:(dirty:boolean)=>void;onOpenJob:(record:JobRecord)=>void;onNewJob:()=>void}){
+export function MapsWorkspace({rows,initialJobId,online,onDirty,onOpenJob,onNewJob}:{rows:JobRecord[];initialJobId:string|null;online:boolean;onDirty:(dirty:boolean)=>void;onOpenJob:(record:JobRecord,capture?:'manual'|'image')=>void;onNewJob:()=>void}){
  const [selected,setSelected]=useState(initialJobId??rows.find(r=>r.job.status!=='archived')?.job.id??'')
  const job=rows.find(r=>r.job.id===selected)
  const [candidate,setCandidate]=useState<Locator|null>(null)
@@ -60,7 +60,7 @@ export function MapsWorkspace({rows,initialJobId,online,onDirty,onOpenJob,onNewJ
  const [results,setResults]=useState<AddressCandidate[]|null>(null)
  const [truncated,setTruncated]=useState(false)
  const [history,setHistory]=useState<PropertyLocationRevision[]|null>(null)
- const [busy,setBusy]=useState(false)
+ const [busy,setBusy]=useState(false),[saving,setSaving]=useState(false)
  const [message,setMessage]=useState('')
  const [lat,setLat]=useState(''),[lng,setLng]=useState('')
  const generation=useRef(0)
@@ -85,27 +85,29 @@ export function MapsWorkspace({rows,initialJobId,online,onDirty,onOpenJob,onNewJ
   if(!job||!candidate||history===null||busy)return
   if(candidate.source==='gnaf-address'&&candidate.qualityCode==='review'&&!window.confirm('This search result is approximate. Have you checked that the selected address and point match the job?'))return
   const gen=generation.current
-  setBusy(true);setError('');setMessage('')
-  try{const next=await savePropertyLocation(job.job.id,job.property.address,latest?.revision??0,candidate);if(generation.current===gen){setHistory([next,...history]);setCandidate(next);setMessage('Location revision '+next.revision+' saved on this device')}}catch(cause){if(generation.current===gen)setError(cause instanceof Error?cause.message:'Location could not be saved.')}finally{if(generation.current===gen)setBusy(false)}
+  setBusy(true);setSaving(true);setError('');setMessage('')
+  try{const next=await savePropertyLocation(job.job.id,job.property.address,latest?.revision??0,candidate);if(generation.current===gen){setHistory([next,...history]);setCandidate(next);setMessage('Location revision '+next.revision+' saved on this device')}}catch(cause){if(generation.current===gen)setError(cause instanceof Error?cause.message:'Location could not be saved.')}finally{setSaving(false);if(generation.current===gen)setBusy(false)}
  }
  const changed=!!job&&!!candidate&&(!latest||latest.jobAddress!==job?.property.address||candidate.longitude!==latest.longitude||candidate.latitude!==latest.latitude||candidate.addressId!==latest.addressId||candidate.source!==latest.source||candidate.address!==latest.address)
  useEffect(()=>{onDirty(changed);return()=>onDirty(false)},[changed,onDirty])
  useEffect(()=>{if(!changed)return;const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=''};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[changed])
+ const toolsToggle=<button className={job?'primary':'map-tools-toggle primary'} aria-expanded={toolsOpen} aria-controls="map-tools" onClick={()=>setToolsOpen(v=>!v)}>{toolsOpen?'Hide property tools':'Property tools'}</button>
  return <div className="maps-layout"><MapViewport online={online} location={candidate} picking={picking} onPick={pick}/>
   <div className="map-search-overlay panel">
    <form onSubmit={event=>{event.preventDefault();void search()}} className="map-address-search">
     <label htmlFor="address-search">Search property address</label>
     <div><input id="address-search" type="search" placeholder="Enter an Australian address" value={query} onChange={e=>{setQuery(e.target.value);setResults(null)}} disabled={busy}/><button type="submit" className="primary" disabled={!online||busy||!query.trim()}>Search</button></div>
    </form>
+   {job&&<div className="map-capture-shortcuts"><p className="caption">Roof capture · {job.property.address}</p><div className="actions"><button disabled={saving} onClick={()=>onOpenJob(job,'manual')}>Trace manually</button><button disabled={saving} onClick={()=>onOpenJob(job,'image')}>Trace from imagery</button>{toolsToggle}</div></div>}
    {results!==null&&<section className="map-search-results"><h3>Address candidates</h3>{truncated&&<p>Results limited. Refine the address.</p>}{!results.length?<p>No matching address. Refine the search or enter coordinates manually.</p>:<ul className="job-list">{results.map((value,i)=><li key={value.addressId+':'+i}><button className="job-row" onClick={()=>choose(value)}>{value.address}<span className={'match-quality '+(value.qualityCode==='exact'?'exact':'review')}>{value.qualityCode==='exact'?'Exact match':'Check address'}</span></button></li>)}</ul>}</section>}
    <details className="provider-credit"><summary>G-NAF / Open Land Fabric · CC BY 4.0</summary><p>{GNAF_ATTRIBUTION} {GNAF_MAIL_RESTRICTION} Only the search address is sent. <a href="https://openlandfabric.org/licence" target="_blank" rel="noreferrer">Licence</a></p></details>
    {error&&!toolsOpen&&<p role="alert">{error}</p>}
   </div>
-  <button className="map-tools-toggle primary" aria-expanded={toolsOpen} aria-controls="map-tools" onClick={()=>setToolsOpen(v=>!v)}>{toolsOpen?'Hide property tools':'Property tools'}</button>
+  {!job&&toolsToggle}
   {picking&&<div className="map-pick-notice panel" role="status">Select a point on the map. <button onClick={()=>{setPicking(false);setToolsOpen(true)}}>Cancel pin selection</button></div>}
   <section id="map-tools" className="panel detail map-controls" hidden={!toolsOpen} aria-label="Property locator"><h2>Property locator</h2>
   {rows.length===0?<><p>No jobs available. Search the map or create a job to save a location.</p><button className="primary" onClick={onNewJob}>Create job</button></>:<>
-   <label htmlFor="map-job">Map job</label><select id="map-job" value={selected} disabled={busy} onChange={e=>{if(changed&&!window.confirm('Discard unconfirmed property location?'))return;setSelected(e.target.value)}}><option value="">Choose job</option>{rows.map(row=><option key={row.job.id} value={row.job.id}>{row.property.address} · {row.customer.name}</option>)}</select>
+   <label htmlFor="map-job">Map job</label><select id="map-job" value={selected} disabled={saving} onChange={e=>{if(changed&&!window.confirm('Discard unconfirmed property location?'))return;generation.current++;setSelected(e.target.value)}}><option value="">Choose job</option>{rows.map(row=><option key={row.job.id} value={row.job.id}>{row.property.address} · {row.customer.name}</option>)}</select>
    {job&&<><p className="storage-status">Job address: {job.property.address}</p>
     {latest&&latest.jobAddress!==job.property.address&&<p role="alert">Job address changed. Confirm a new location before using it.</p>}
     <h3>Manual locator</h3><div className="field"><label htmlFor="map-lng">Longitude</label><input id="map-lng" value={lng} inputMode="decimal" onChange={e=>setLng(e.target.value)}/></div><div className="field"><label htmlFor="map-lat">Latitude</label><input id="map-lat" value={lat} inputMode="decimal" onChange={e=>setLat(e.target.value)}/></div>
@@ -116,6 +118,6 @@ export function MapsWorkspace({rows,initialJobId,online,onDirty,onOpenJob,onNewJ
     <div className="actions"><button disabled={busy} onClick={()=>onOpenJob(job)}>Open job measurements</button><button className="primary" disabled={!changed||busy||history===null} onClick={()=>void confirm()}>Confirm property location</button></div>
    </>}
   </>}
-  <p className="muted">Aerial imagery is not configured. Use job-linked manual measurements until an authorised imagery source is available.</p>
+  <p className="muted">Live aerial imagery is not configured. Work from a permitted local image or trace manually. The street map is for location only.</p>
   </section></div>
 }

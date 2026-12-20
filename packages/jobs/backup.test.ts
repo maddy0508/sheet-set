@@ -1,5 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {measureRoof} from './roof-model.ts'
 import {verifyBackup,backupStores,emptyBackup,sealBackup,openBackup,validateBackupData,assertRestoreTarget} from './backup.ts'
 const stamp='2026-12-18T00:00:00Z'
 const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
@@ -28,8 +29,16 @@ test('original evidence bytes and hash survive encrypted round trip; altered fil
  data.jobs.push({id:id(3),customerId:id(1),propertyId:id(2),status:'draft',createdAt:stamp,notes:''})
  const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9iUAAAAASUVORK5CYII=','base64')
  const sha256=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex')
- data.imageEvidence.push({id:id(4),jobId:id(3),createdAt:stamp,filename:'roof.png',widthPx:1,heightPx:1,micrometresPerPixel:100000,sourceName:'Fixture',licence:'Own photograph',displayAndMeasureAllowed:true,aiAllowed:false,sha256,blob:new Blob([bytes],{type:'image/png'})})
+ data.imageEvidence.push({id:id(4),jobId:id(3),createdAt:stamp,filename:'roof.png',widthPx:1,heightPx:1,micrometresPerPixel:100000,sourceName:'Fixture',licence:'Own photograph',displayAndMeasureAllowed:true,aiAllowed:false,sha256,capture:{providerImageId:'ORTHO-21',capturedOn:'2025-12-09',horizontalAccuracyMm:125},blob:new Blob([bytes],{type:'image/png'})})
+ const vertices=[{x:0,y:0},{x:100,y:0},{x:100,y:-100},{x:0,y:-100}]
+ const planes=[{vertices,pitchCentidegrees:null}],roofTotals=measureRoof(planes)
+ data.roofMeasurements.push({id:id(5),jobId:id(3),createdAt:stamp,revision:1,source:'calibrated-image',imageEvidenceId:id(4),status:'draft',frame:'local-mm',vertices,pitchCentidegrees:null,measurement:roofTotals.measurements[0],planes,roofTotals})
  const restored=await openBackup(await sealBackup(data,password),password)
+ assert.deepEqual(restored.roofMeasurements,data.roofMeasurements)
+ assert.equal(restored.roofMeasurements[0]!.imageEvidenceId,restored.imageEvidence[0]!.id)
+ assert.deepEqual(restored.imageEvidence[0]!.capture,data.imageEvidence[0]!.capture)
+ const missing=structuredClone(data);missing.imageEvidence=[]
+ await assert.rejects(sealBackup(missing,password))
  assert.equal(restored.imageEvidence[0]!.sha256,sha256)
  assert.deepEqual(Buffer.from(await (restored.imageEvidence[0]!.blob as Blob).arrayBuffer()),bytes)
  const invalid=structuredClone(data);invalid.imageEvidence[0]!.sha256='0'.repeat(64)

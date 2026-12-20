@@ -298,3 +298,9 @@ label{color:#c6d0d7}
 .roof-editor-canvas { touch-action: none; display: block; margin-top: 8px; max-height: 320px; }
 .roof-editor-canvas [data-vertex] { cursor: grab; }
 .roof-editor-canvas [data-vertex]:active { cursor: grabbing; }
+
+.map-capture-shortcuts .actions{margin:4px 0 0;gap:4px}
+.map-capture-shortcuts button{font-size:10px;min-height:36px;padding:5px 8px}
+
+.trace-scroll{overflow:auto;max-height:min(60vh,520px);overscroll-behavior:contain}
+.trace-scroll .trace-canvas{display:block}
