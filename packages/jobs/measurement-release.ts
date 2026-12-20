@@ -1,9 +1,11 @@
+import {verifyFieldCheck} from './geometry-review.ts'
+import type {FieldCheck} from './geometry-review.ts'
 import {canonical} from './capture-history.ts'
 import type {RoofMeasurementRevision} from './roof-geometry.ts'
 import {measureRoof} from './roof-model.ts'
 import {buildRoof3d} from './roof-3d.ts'
 
-export type Review={operator:string;evidence:string;check:string;confirmed:boolean;reviewed:boolean;uncertaintyMm:number;toleranceMm:number}
+export type Review={operator:string;evidence:string;check:string;confirmed:boolean;reviewed:boolean;uncertaintyMm:number;toleranceMm:number;fieldChecks?:FieldCheck[]}
 export function blockers(roof:RoofMeasurementRevision,review:Review){
  const issues:string[]=[]
  if(roof.source!=='manual-field'||roof.aiOutline||roof.proposalJson||roof.imageEvidenceId||roof.proposalSource)
@@ -22,6 +24,13 @@ export function blockers(roof:RoofMeasurementRevision,review:Review){
    if(canonical(totals)!==canonical(roof.roofTotals))issues.push('Saved totals disagree with geometry.')
   }catch(e){issues.push(e instanceof Error?e.message:'Invalid geometry.')}
  }
+ for(const check of review.fieldChecks??[]){
+  try{
+   verifyFieldCheck(roof,check)
+   if(check.exceeds)issues.push(`Plane ${check.plane+1} edge ${check.edge+1}: field ${check.fieldMm} mm vs plan ${check.planMm} mm exceeds ${check.toleranceMm} mm tolerance. Recheck this edge under the roof plan before release.`)
+  }catch{issues.push('Invalid saved field check. Review the comparison against this measurement revision.')}
+ }
+ if(new Set((review.fieldChecks??[]).map(r=>r.id)).size!==(review.fieldChecks??[]).length)issues.push('Duplicate saved field check.')
  if(!review.operator.trim()||!review.evidence.trim())issues.push('Enter the reviewing operator and field evidence.')
  if(![review.uncertaintyMm,review.toleranceMm].every(v=>Number.isSafeInteger(v)&&v>=0))issues.push('Enter uncertainty and tolerance in whole mm.')
  else if(review.uncertaintyMm>review.toleranceMm)issues.push('Field uncertainty exceeds the job tolerance.')

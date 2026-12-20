@@ -1,3 +1,4 @@
+import {fieldCheck} from './geometry-review.ts'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {releaseMeasurement,changes} from './measurement-release.ts'
@@ -37,13 +38,22 @@ test('encrypted recovery verifies the release model and its exact takeoff link',
  data.jobs.push({id:jobId,customerId:id(1),propertyId:id(2),status:'draft',createdAt:at,notes:''})
  const source={...roof,id:id(4),jobId}
  data.roofMeasurements.push(source)
- const snapshot=releaseMeasurement(source,review,1,at)
+ const good=fieldCheck(source,{plane:0,edge:0,fieldMm:2999,toleranceMm:3,evidence:'Verified tape'})
+ const bad=fieldCheck(source,{plane:0,edge:0,fieldMm:2900,toleranceMm:25,evidence:'Second field reading'})
+ const snapshot=releaseMeasurement(source,{...review,fieldChecks:[good]},1,at)
+ assert.throws(()=>releaseMeasurement(source,{...review,fieldChecks:[bad]},2,at),/Plane 1 edge 1/)
+ assert.throws(()=>releaseMeasurement({...source,id:id(6)},{...review,fieldChecks:[good]},2,at),/Invalid saved field check/)
+ assert.throws(()=>releaseMeasurement(source,{...review,fieldChecks:[{...bad,exceeds:false}]},2,at),/Invalid saved field check/)
  const settings={coverWidthMm:762,blankAllowanceMm:50,cappingAllowanceBasisPoints:500}
  data.takeoffs.push({id:id(5),jobId,measurementId:source.id,measurementRevision:1,revision:1,status:'draft',createdAt:at,algorithm:'convex-strip-v1',settings,result:deriveRoofTakeoff([p],settings)})
- data.syncMeta.push(snapshot,{id:'takeoff-release:'+id(5),releaseId:snapshot.id})
+ data.syncMeta.push(snapshot,{id:'takeoff-release:'+id(5),releaseId:snapshot.id},bad)
  const pass='fixture-recovery-secret'
  const restored=await openBackup(await sealBackup(data,pass),pass)
  assert.deepEqual(restored.syncMeta,data.syncMeta)
+ assert.deepEqual(snapshot.review.fieldChecks,[good])
+ const changed=structuredClone(restored)
+ changed.syncMeta[2]!.planMm=2900
+ await assert.rejects(validateBackupData(changed),/Invalid field check/)
  restored.syncMeta[1]!.releaseId='release:missing'
  await assert.rejects(validateBackupData(restored),/takeoff release link/)
  snapshot.model!.planes[0]![0]!.z++

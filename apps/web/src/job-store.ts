@@ -854,6 +854,32 @@ export async function listCommercialSummaries(){
  }finally{db.close()}
 }
 
+import {canonical} from '../../../packages/jobs/capture-history.ts'
+import {checkOrder,fieldCheck} from '../../../packages/jobs/geometry-review.ts'
+import type {FieldCheck,FieldCheckInput} from '../../../packages/jobs/geometry-review.ts'
+export const fieldCheckChannel='sheet-set-field-checks'
+const checksFor=(rows:FieldCheck[],roofId:string)=>rows.filter(r=>r.id.startsWith('field-check:')&&r.roofId===roofId).sort(checkOrder)
+export async function listFieldChecks(roofId:string){
+ const db=await openDatabase()
+ try{const tx=db.transaction('syncMeta'),rows=tx.objectStore('syncMeta').getAll();await committed(tx);return checksFor(rows.result,roofId)}finally{db.close()}
+}
+export async function saveFieldCheck(roof:RoofMeasurementRevision,input:FieldCheckInput){
+ const db=await openDatabase()
+ try{
+  const tx=db.transaction(['roofMeasurements','syncMeta'],'readwrite',{durability:'strict'}),done=committed(tx)
+  const rows=tx.objectStore('roofMeasurements').getAll()
+  let row:FieldCheck|undefined,reason='Measurement changed. Reopen this job and recheck the saved edge.'
+  rows.onsuccess=()=>{
+   const latest=(rows.result as RoofMeasurementRevision[]).filter(r=>r.jobId===roof.jobId).sort((a,b)=>b.revision-a.revision)[0]
+   if(latest?.id!==roof.id)return
+   try{row=fieldCheck(latest,input);tx.objectStore('syncMeta').put(row)}
+   catch(error){reason=error instanceof Error?error.message:reason;tx.abort()}
+  }
+  try{await done}catch{throw Error(reason)}
+  if(!row)throw Error(reason)
+  announceRoofChange(fieldCheckChannel)
+ }finally{db.close()}
+}
 import {releaseMeasurement} from '../../../packages/jobs/measurement-release.ts'
 import type {Release,Review} from '../../../packages/jobs/measurement-release.ts'
 export async function releases(jobId:string){
@@ -870,16 +896,21 @@ export async function signMeasurement(roof:RoofMeasurementRevision,review:Review
   const tx=db.transaction(['jobs','roofMeasurements','syncMeta'],'readwrite',{durability:'strict'}),done=committed(tx)
   const job=tx.objectStore('jobs').get(roof.jobId),rows=tx.objectStore('roofMeasurements').getAll()
   const meta=tx.objectStore('syncMeta'),history=meta.getAll()
-  let release:Release|undefined
+  let release:Release|undefined,reason='Measurement or release changed. Reopen this job and review again.'
   history.onsuccess=()=>{
    const latest=(rows.result as RoofMeasurementRevision[]).filter(r=>r.jobId===roof.jobId).sort((a,b)=>b.revision-a.revision)[0]
    const count=history.result.filter(r=>r.id.startsWith('release:')&&r.jobId===roof.jobId).length
    if(!job.result||latest?.id!==roof.id||count!==previous)return
-   release=releaseMeasurement(latest,review,previous+1,new Date().toISOString())
-   meta.add(release)
+   const checks=checksFor(history.result,latest.id)
+   if(canonical(checks)!==canonical(review.fieldChecks??[])){
+    reason='Field checks changed. Review the latest comparisons before signing.'
+    return
+   }
+   try{release=releaseMeasurement(latest,review,previous+1,new Date().toISOString());meta.add(release)}
+   catch(error){reason=error instanceof Error?error.message:reason;tx.abort()}
   }
-  await done
-  if(!release)throw Error('Measurement or release changed. Reopen this job and review again.')
+  try{await done}catch{throw Error(reason)}
+  if(!release)throw Error(reason)
   return release
  }finally{db.close()}
 }
@@ -889,7 +920,7 @@ export async function takeoffRelease(takeoff:TakeoffRevision){
  try{
   const tx=db.transaction('syncMeta','readonly'),meta=tx.objectStore('syncMeta')
   const req=meta.get('takeoff-release:'+takeoff.id)
-  let release:Release|undefined
+  let release:Release|undefined,reason='Measurement or release changed. Reopen this job and review again.'
   req.onsuccess=()=>{
    if(!req.result)return
    const lookup=meta.get(req.result.releaseId)

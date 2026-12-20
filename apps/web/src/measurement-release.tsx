@@ -1,10 +1,11 @@
+import type {FieldCheck} from '../../../packages/jobs/geometry-review.ts'
 import {useEffect,useState} from 'react'
 import type {RoofMeasurementRevision} from '../../../packages/jobs/roof-geometry.ts'
 import {blockers,changes} from '../../../packages/jobs/measurement-release.ts'
 import type {Release} from '../../../packages/jobs/measurement-release.ts'
 import {releases,signMeasurement} from './job-store'
 
-export function MeasurementRelease({roof,dirty,onRelease}:{onRelease:(release:Release|undefined)=>void;roof:RoofMeasurementRevision;dirty:boolean}){
+export function MeasurementRelease({roof,dirty,onRelease,checks,onRefresh}:{checks?:FieldCheck[];onRefresh:()=>void;onRelease:(release:Release|undefined)=>void;roof:RoofMeasurementRevision;dirty:boolean}){
  const [history,setHistory]=useState<Release[]>(),[busy,setBusy]=useState(false),[error,setError]=useState('')
  const [form,setForm]=useState({operator:'',evidence:'',check:'',uncertainty:'',tolerance:''})
  const [confirmed,confirm]=useState(false),[reviewed,review]=useState(false)
@@ -13,10 +14,11 @@ export function MeasurementRelease({roof,dirty,onRelease}:{onRelease:(release:Re
   const prior=rows[0]?.review
   if(prior)setForm(f=>({...f,check:prior.check,tolerance:String(prior.toleranceMm)}))
  },()=>setError('Release history unavailable.'))},[roof.jobId,onRelease])
- useEffect(()=>{if(dirty)review(false)},[dirty])
+ useEffect(()=>{review(false);confirm(false)},[dirty,checks])
  const mm=(s:string)=>/^\d+$/.test(s)?Number(s):NaN
- const input={operator:form.operator,evidence:form.evidence,check:form.check,confirmed,reviewed,uncertaintyMm:mm(form.uncertainty),toleranceMm:mm(form.tolerance)}
+ const input={operator:form.operator,evidence:form.evidence,check:form.check,confirmed,reviewed,uncertaintyMm:mm(form.uncertainty),toleranceMm:mm(form.tolerance),...(checks?.length?{fieldChecks:checks}:{})}
  const issues=blockers(roof,input)
+ if(!checks)issues.unshift('Saved field checks could not yet be verified. Reopen this job before signing.')
  if(dirty)issues.unshift('Save current geometry and reopen if stale before review.')
  const previous=history?.[0],diff=previous?changes(previous.roof,roof):[]
  async function sign(){
@@ -25,7 +27,7 @@ export function MeasurementRelease({roof,dirty,onRelease}:{onRelease:(release:Re
   try{
    const row=await signMeasurement(roof,input,history.length)
    setHistory([row,...history]);onRelease(row);review(false);confirm(false)
-  }catch(e){setError(e instanceof Error?e.message:'Release failed.')}finally{setBusy(false)}
+  }catch(e){setError(e instanceof Error?e.message:'Release failed.');onRefresh()}finally{setBusy(false)}
  }
  return <details className="draft-takeoff"><summary>Measurement release</summary>
  <p>Device only · included in encrypted backups. For estimating only. Manufacturer rules remain unverified.</p>

@@ -1,3 +1,5 @@
+import {verifyFieldCheck} from './geometry-review.ts'
+import type {FieldCheck} from './geometry-review.ts'
 import {verifyArchive} from './document-archive.ts'
 import type {ArchivedPdf} from './document-archive.ts'
 import type {CommercialState} from './commercial.ts'
@@ -118,6 +120,13 @@ export async function validateBackupData(input:unknown):Promise<BackupData>{
    const takeoff=data.takeoffs.find(t=>'takeoff-release:'+t.id===row.id)
    const release=data.syncMeta.find(r=>r.id===row.releaseId&&r.id.startsWith('release:')) as unknown as Release
    if(!takeoff||!release||takeoff.measurementId!==release.roof.id||takeoff.jobId!==release.jobId)throw Error('Invalid takeoff release link.')
+   continue
+  }
+  if(row.id.startsWith('field-check:')){
+   const check=row as unknown as FieldCheck
+   const roof=data.roofMeasurements.find(r=>r.id===check.roofId) as unknown as RoofMeasurementRevision|undefined
+   if(!roof)throw Error('Orphan field check.')
+   verifyFieldCheck(roof,check)
    continue
   }
   if(row.id.startsWith('release:')){

@@ -1,3 +1,4 @@
+import type {FieldCheck,FieldCheckInput} from '../../../packages/jobs/geometry-review.ts'
 import {MeasurementRelease} from './measurement-release'
 import {GeometryReview} from './geometry-review'
 import {PitchConverter} from './pitch-converter'
@@ -6,7 +7,7 @@ import {parseVertices,parsePitch} from '../../../packages/jobs/roof-geometry.ts'
 import type {PointMm,RoofMeasurementRevision} from '../../../packages/jobs/roof-geometry.ts'
 import {measureRoof} from '../../../packages/jobs/roof-model.ts'
 import type {RoofPlane,RoofTotals} from '../../../packages/jobs/roof-model.ts'
-import {listRoofMeasurements,saveRoofMeasurement,roofChangeChannel,listImageEvidence} from './job-store'
+import {listRoofMeasurements,saveRoofMeasurement,roofChangeChannel,listImageEvidence,listFieldChecks,saveFieldCheck,fieldCheckChannel} from './job-store'
 import {RoofPlanExport} from './roof-plan-export'
 import {RoofTopologyControls} from './roof-topology-controls'
 import {replayTopology,revisionPlanes,sameTopologyGeometry} from '../../../packages/jobs/roof-topology.ts'
@@ -51,6 +52,30 @@ export function RoofMeasurement({jobId,onDirty,runRoofAi,capture,online=true}:{c
  const [error,setError]=useState(''),[message,setMessage]=useState('')
  const [busy,setBusy]=useState(false),[loadError,setLoadError]=useState(false),[attempt,retry]=useState(0)
  const running=useRef(false),latest=history?.[0],current=inputs[selected]??inputs[0]!
+ const [reviewChecks,setReviewChecks]=useState<{roofId:string;rows?:FieldCheck[]}>()
+ const [refreshChecks,setRefreshChecks]=useState(0)
+ const checks=reviewChecks?.roofId===latest?.id?reviewChecks?.rows:undefined
+ useEffect(()=>{
+  if(!latest)return
+  const roofId=latest.id
+  let generation=0
+  const refresh=()=>{
+   const n=++generation
+   void listFieldChecks(roofId).then(rows=>{
+    if(n===generation)setReviewChecks(prev=>prev?.roofId===roofId&&JSON.stringify(prev.rows)===JSON.stringify(rows)?prev:{roofId,rows})
+   },()=>{if(n===generation)setReviewChecks({roofId})})
+  }
+  let channel:BroadcastChannel|undefined
+  try{channel=new BroadcastChannel(fieldCheckChannel);channel.onmessage=refresh}catch{/* focus fallback */}
+  window.addEventListener('focus',refresh)
+  refresh()
+  return()=>{generation++;channel?.close();window.removeEventListener('focus',refresh)}
+ },[latest?.id,refreshChecks])
+ async function recordFieldCheck(input:FieldCheckInput){
+  if(!latest||dirty||freshness!=='current')throw Error('Save the current measurement before saving a field check.')
+  await saveFieldCheck(latest,input)
+  setRefreshChecks(n=>n+1)
+ }
  const dirty=history!==null&&(JSON.stringify(inputs)!==JSON.stringify(fromRow(latest))||imageEvidenceId!==latest?.imageEvidenceId||proposalJson!==latest?.proposalJson||JSON.stringify(aiOutline)!==JSON.stringify(latest?.aiOutline)||operations.length>0)
  function snapshot():Draft{return {inputs,selected,imageEvidenceId,proposalJson,aiOutline,baseRevision,operations}}
  function apply(draft:Draft){setInputs(draft.inputs);setSelected(draft.selected);setImageEvidenceId(draft.imageEvidenceId);setProposalJson(draft.proposalJson);setAiOutline(draft.aiOutline);setBaseRevision(draft.baseRevision);setOperations(draft.operations??[])}
@@ -110,7 +135,7 @@ export function RoofMeasurement({jobId,onDirty,runRoofAi,capture,online=true}:{c
  try{topologyMatches=!!topologyBase&&!!planes&&sameTopologyGeometry(planes,replayTopology(revisionPlanes(topologyBase),operations))}catch{/* Undo to the recorded topology chain. */}
  const topologyBlocked=operations.length>0&&!topologyMatches
  function change(patch:Partial<Input>){record({...snapshot(),inputs:inputs.map((p,i)=>i===selected?{...p,...patch}:p)})}
- const validated=!dirty&&!gestureActive&&!!latest&&release?.roof.id===latest.id&&freshness==='current'
+ const validated=!dirty&&!gestureActive&&!!latest&&release?.roof.id===latest.id&&!!checks&&JSON.stringify(checks)===JSON.stringify(release.review.fieldChecks??[])&&freshness==='current'
  const comparison=dirty?latest:history?.[1]
  const comparisonInputs=fromRow(comparison)
  const changedPlanes=comparison?inputs.flatMap((p,i)=>{const old=comparisonInputs[i];return !old?['Plane '+(i+1)+' added']:[...(p.vertices!==old.vertices?['Plane '+(i+1)+' vertices changed']:[]),...(p.pitch!==old.pitch?['Plane '+(i+1)+' pitch '+(old.pitch||'unknown')+' → '+(p.pitch||'unknown')+'°']:[]),...(p.fall!==old.fall||p.anchor!==old.anchor?['Plane '+(i+1)+' 3D inputs changed']:[])]}):[]
@@ -156,7 +181,7 @@ export function RoofMeasurement({jobId,onDirty,runRoofAi,capture,online=true}:{c
     {result&&!dirty&&<p>No unsaved measurement changes.</p>}
     {result&&planes&&<><dl className="roof-results"><div><dt>Projected plan area</dt><dd>{fmt(result.planAreaMm2)}</dd></div><div><dt>Sloped surface area</dt><dd>{result.surfaceAreaMm2===null?'Pitch required for all planes':fmt(result.surfaceAreaMm2)}</dd></div><div><dt>Exterior plan perimeter</dt><dd>{(result.exteriorPerimeterMm/1000).toFixed(3)} m</dd></div><div><dt>Shared plan edges</dt><dd>{(result.sharedEdgeLengthMm/1000).toFixed(3)} m</dd></div></dl><details><summary>Selected plane edge lengths</summary><ol>{result.measurements[selected]?.edgeLengthsMm.map((length,i)=><li key={i}>{length} mm</li>)}</ol></details></>}
     {result&&baseline&&<p className="storage-status">Compared with revision {comparison!.revision}: plan change {fmt(result.planAreaMm2-baseline.planAreaMm2)} · surface change {result.surfaceAreaMm2===null||baseline.surfaceAreaMm2===null?'unavailable without known pitch':fmt(result.surfaceAreaMm2-baseline.surfaceAreaMm2)}. {dirty?'Save creates a new draft revision.':'Saved as a separate revision.'} Older linked takeoffs and estimates require recalculation after a correction; existing quotes remain unchanged. {changedPlanes.join(' · ')} {comparison&&comparisonInputs.length>inputs.length&&'Plane(s) removed.'}</p>}
-    {result&&planes&&<GeometryReview key={JSON.stringify([selected,current,imageEvidenceId])} index={selected} plane={planes[selected]!} measurement={result.measurements[selected]!} source={(validated?'Manual field geometry':sourceLabel)+' · '+(imageEvidenceId?'Image '+imageEvidenceId:proposalJson?'Imported model':'Manual field entry')} previous={comparison?(comparison.roofTotals?.measurements[selected]??(selected===0?comparison.measurement:undefined)):undefined} previousRevision={comparison?.revision} validated={validated}/>}
+    {result&&planes&&<GeometryReview key={JSON.stringify([latest?.id,selected,current,imageEvidenceId])} index={selected} plane={planes[selected]!} measurement={result.measurements[selected]!} source={(validated?'Manual field geometry':sourceLabel)+' · '+(imageEvidenceId?'Image '+imageEvidenceId:proposalJson?'Imported model':'Manual field entry')} previous={comparison?(comparison.roofTotals?.measurements[selected]??(selected===0?comparison.measurement:undefined)):undefined} previousRevision={comparison?.revision} validated={validated} checks={checks} onSave={!latest||dirty||freshness!=='current'?undefined:recordFieldCheck}/>}
     {result&&(model3d?<Roof3dPreview model={model3d}/>:<p className="muted">3D preview requires known pitch, fall direction and first-vertex elevation for every plane.</p>)}
     <p role="status">{message||(dirty?'Unsaved measurement changes':'')}</p>{error&&<p role="alert">{error}</p>}
     <div className="actions roof-editor-actions"><button type="button" disabled={!undoStack.length} onClick={()=>{apply(undoStack.at(-1)!);setEditorReset(n=>n+1);setUndoStack(stack=>stack.slice(0,-1));setMessage('');setError('')}}>Undo roof edit</button><button disabled={!dirty} onClick={()=>{restore(latest);setMessage('');setError('')}}>Discard measurement edits</button><button className="primary" disabled={freshness!=='current'||!dirty||!result||topologyBlocked} onClick={()=>void save()}>Save measurement draft</button></div>
@@ -165,7 +190,7 @@ export function RoofMeasurement({jobId,onDirty,runRoofAi,capture,online=true}:{c
    {history.length>0&&<RoofPlanExport jobId={jobId} history={history}/>}
    <p className="muted">Not for manufacture. Use Sync jobs in a connected workspace to transfer saved geometry. Automatic draft edge classification and stock layout require complete 3D geometry.</p>
   </>}
-  {latest&&<MeasurementRelease onRelease={setRelease} key={latest.id} roof={latest} dirty={dirty||busy||gestureActive||freshness!=='current'}/>}
+  {latest&&<MeasurementRelease onRelease={setRelease} key={latest.id} roof={latest} checks={checks} onRefresh={()=>setRefreshChecks(n=>n+1)} dirty={dirty||busy||gestureActive||freshness!=='current'}/>}
   <AutomaticTakeoff releaseId={release?.roof.id===latest?.id?release?.id:undefined} jobId={jobId} measurement={latest} geometryDirty={dirty||busy||gestureActive||freshness!=='current'}/>
   <DraftTakeoff/>
  </section>

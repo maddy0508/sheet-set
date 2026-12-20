@@ -46,3 +46,9 @@ remain unchanged. Recalculate from the new reviewed revision before quoting;
 a subsequent concave draft is saved but automatic stock/capping and quoting
 remain blocked. Split/merge and historical PDF download are also exercised
 offline. This is browser evidence, not physical Android or hosted validation.
+
+### Saved field checks
+
+Open **Check plane … against field measurements**, choose the horizontal edge, enter the field length and your tolerance in whole millimetres, and record the evidence reference. **Save field check** keeps the comparison with that saved measurement revision and edge on this device. A saved discrepancy blocks local measurement sign-off until that edge is rechecked within the entered tolerance. It never prevents editing or saving a roof draft. Save geometry edits first and run new comparisons against that revision; checks are not copied to different geometry. The latest recorded check per edge is used for the next sign-off. Previously signed snapshots retain the comparisons used at the time.
+
+Checks are included in encrypted device backups and are not synchronised to other devices. Sign-off is for estimating only, not manufacture. No default tolerance or measurement accuracy is inferred.
