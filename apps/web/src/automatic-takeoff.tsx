@@ -8,15 +8,29 @@ import type {MaterialProfile} from '../../../packages/jobs/estimate.ts'
 import {materialSummary} from '../../../packages/jobs/material-summary.ts'
 import {takeoffRelease,profileChannel,listMaterialProfiles,listTakeoffs,saveTakeoff,listRoofMeasurements} from './job-store'
 const metres=(mm:number)=>(mm/1000).toFixed(2)+' m'
-function Layout({result}:{result:RoofTakeoff}){
+const formatMm=new Intl.NumberFormat('en-AU',{maximumFractionDigits:0})
+function Layout({result,pitches}:{result:RoofTakeoff;pitches:readonly (number|null)[]}){
+ const [selected,setSelected]=useState<number|null>(null)
+ const highlighted=result.planes.some(p=>p.planeIndex===selected)?selected:null
+ const label=highlighted===null?'Derived sheet layout':'Derived sheet layout: plane '+(highlighted+1)+' highlighted'
  const points=result.planes.flatMap(p=>p.sheets.flatMap(s=>s.polygon))
  const minX=Math.min(...points.map(p=>p.x)),maxX=Math.max(...points.map(p=>p.x)),minY=Math.min(...points.map(p=>p.y)),maxY=Math.max(...points.map(p=>p.y))
  const scale=Math.min(280/Math.max(1,maxX-minX),180/Math.max(1,maxY-minY))
  const x=(v:number)=>160+(v-(minX+maxX)/2)*scale,y=(v:number)=>110-(v-(minY+maxY)/2)*scale
- return <svg className="roof-drawing" viewBox="0 0 320 220" role="img" aria-label="Derived sheet layout">
- {result.planes.flatMap(p=>p.sheets.map((s,i)=><polygon key={p.planeIndex+':'+i} points={s.polygon.map(v=>x(v.x)+','+y(v.y)).join(' ')} fill={i%2?'#28515b':'#3c7989'} stroke="#a0b8d0" strokeWidth=".7"/>))}
+ return <><svg className="roof-drawing" viewBox="0 0 320 220" role="img" aria-label={label}>
+ {result.planes.flatMap(p=>p.sheets.map((s,i)=><polygon key={p.planeIndex+':'+i} points={s.polygon.map(v=>x(v.x)+','+y(v.y)).join(' ')} opacity={highlighted===null||highlighted===p.planeIndex?1:.32} fill={i%2?'#28515b':'#3c7989'} stroke="#a0b8d0" strokeWidth=".7"/>))}
  {result.edges.map((e,i)=><line key={i} x1={x(e.a.x)} y1={y(e.a.y)} x2={x(e.b.x)} y2={y(e.b.y)} stroke={e.kind==='valley'?'#9eb5d1':e.kind==='ridge'||e.kind==='hip'?'#fff':'#1fb6c9'} strokeDasharray={e.kind==='unknown'||e.kind==='transition'?'3 2':undefined} strokeWidth="1.3"/>)}
  </svg>
+ <section className="takeoff-plane-summary" aria-label="Draft stock by plane">
+  <h3>Draft stock by plane</h3>
+  {result.planes.length>1&&<button type="button" aria-pressed={highlighted===null} onClick={()=>setSelected(null)}>Show all planes</button>}
+  <ul>{result.planes.map(({planeIndex,sheets})=>{
+   const pitch=pitches[planeIndex],total=sheets.reduce((sum,s)=>sum+s.lengthMm,0)
+   return <li key={planeIndex}><div><strong>Plane {planeIndex+1}</strong><span>{pitch==null?'Pitch unknown':pitch/100+'° pitch'} · {sheets.length} {sheets.length===1?'blank':'blanks'}</span><span>{formatMm.format(total)} mm stock</span></div>
+    {result.planes.length>1&&<button type="button" aria-pressed={highlighted===planeIndex} onClick={()=>setSelected(planeIndex)}>Inspect plane {planeIndex+1}</button>}
+   </li>
+  })}</ul>
+ </section></>
 }
 export function AutomaticTakeoff({jobId,measurement,geometryDirty,releaseId}:{releaseId?:string;jobId:string;measurement?:RoofMeasurementRevision;geometryDirty:boolean}){
  const [history,setHistory]=useState<TakeoffRevision[]|null>(null),[cover,setCover]=useState(''),[allowance,setAllowance]=useState('50'),[lap,setLap]=useState('5')
@@ -104,7 +118,7 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty,releaseId}:{re
  {validation&&<p role="alert">{validation}</p>}
  {settings&&!validation&&!result&&<p>Complete pitch, fall direction and shared-datum elevations for every plane first.</p>}
  {result&&history?.[0]&&history[0].measurementId!==measurement.id&&<p>Draft quantity change vs takeoff r{history[0].revision}: {result.sheetCount-history[0].result.sheetCount} sheets · {metres(result.totalSheetLengthMm-history[0].result.totalSheetLengthMm)} stock length. Uses current draft settings, not a replacement for the saved takeoff.</p>}
- {result&&<><Layout result={result}/><dl className="roof-results"><div><dt>Stock sheet count</dt><dd>{result.sheetCount} sheets</dd></div><div><dt>Total stock length</dt><dd>{metres(result.totalSheetLengthMm)}</dd></div><div><dt>Ridge/hip capping estimate</dt><dd>{metres(result.cappingEstimateMm)}</dd></div></dl>
+ {result&&<><Layout key={measurement.id} result={result} pitches={(measurement.planes??[measurement]).map(p=>p.pitchCentidegrees)}/><dl className="roof-results"><div><dt>Stock sheet count</dt><dd>{result.sheetCount} sheets</dd></div><div><dt>Total stock length</dt><dd>{metres(result.totalSheetLengthMm)}</dd></div><div><dt>Ridge/hip capping estimate</dt><dd>{metres(result.cappingEstimateMm)}</dd></div></dl>
  {(result.edgeTotalsMm.unknown>0||result.edgeTotalsMm.transition>0)&&<p role="alert">Incomplete edge classification. Capping includes only classified ridge and hip lengths. Unresolved edges are excluded.</p>}
  <h3>Derived edge lengths</h3><dl>{Object.entries(result.edgeTotalsMm).map(([kind,length])=><div key={kind}><dt>{kind}</dt><dd>{metres(length)}</dd></div>)}</dl>
  <p className="muted">Unknown and transition edges require operator classification. Eave length is geometric only; gutters, flashings, valley materials, fasteners, minimum pitch, laps and profile constraints are not inferred.</p>

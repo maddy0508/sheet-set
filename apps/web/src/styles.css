@@ -304,3 +304,9 @@ label{color:#c6d0d7}
 
 .trace-scroll{overflow:auto;max-height:min(60vh,520px);overscroll-behavior:contain}
 .trace-scroll .trace-canvas{display:block}
+
+.takeoff-plane-summary ul{padding:0;list-style:none;display:grid;gap:8px}
+.takeoff-plane-summary li{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:8px 12px;border:1px solid var(--border);border-radius:6px}
+.takeoff-plane-summary li div{display:grid;gap:3px}
+.takeoff-plane-summary button{min-height:44px}
+.takeoff-plane-summary button[aria-pressed=true]{border-color:var(--focus);background:var(--primary)}
