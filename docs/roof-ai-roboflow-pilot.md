@@ -51,3 +51,19 @@ Wrong-building and false-positive rows have no outline IoU. Report correct/wrong
 The dataset validator requires explicit synthetic/real mode, unique asset IDs, SHA-256 declarations, split assignments and group IDs for site, geographic block, capture and overlap. It rejects cross-split group/hash reuse and missing train/valid/test/blind splits. Real entries require exact source asset ID, capture date, CRS, positive GSD (mm/pixel), written terms reference, rights reviewer, review date and expiry (null only for confirmed no expiry). All rights must be explicitly true: commercial display, crop, original storage, cache, inference, evaluation, Roboflow upload, training, label retention and commercial derived geometry. Evaluation split entries require independently reviewed truth references. Unknown/denied rights block preflight.
 
 The preflight checks declared metadata only: it does not authenticate terms, read original imagery, verify hashes against bytes, establish geographic groups, validate calibration or approve external transfers. Review grouping and rights against the actual assets; keep site mappings, imagery and real manifests outside Git. A single approved pilot capture is not a four-split dataset. No model or cloud service is selected by these checks; separate explicit approval is still required to send or train. Pitch remains unknown without independent field or suitable 3D evidence. Manual tracing is fallback, not completion of the aerial/AI track.
+
+### Offline intake for one survey GeoTIFF
+
+Run these on a trusted workstation with Python 3.11+ and GDAL's Python bindings (for example, Ubuntu's system Python with `python3-gdal`). This is separate from the four-split training dataset. Keep the original GeoTIFF, declaration, native crop and receipt outside Git. The declaration records asset-specific permission; it is not a substitute for reviewing actual terms or confirming operator authority before any send.
+
+The local declaration requires `sourceSha256` (exact GeoTIFF bytes), `sourceName`, `licence`, `providerImageId`, `capturedOn` (YYYY-MM-DD), `horizontalAccuracyMm` (reported by the supplier), `permissionReference`, and `permissionValidUntil` (review-by date, YYYY-MM-DD, not later than any licence expiry). Explicitly confirm `displayAndMeasureAllowed`, `commercialAiAllowed`, and `cloudUploadAllowed`. Inference permission does not imply training rights.
+
+```sh
+# Example native window: zero-based column 120, row 80, width 400, height 200.
+python3 scripts/prepare_roof_pilot_crop.py original.tif rights.json 120 80 400 200 pilot-intake
+node scripts/roboflow-pilot.mjs --preflight pilot-intake/roof.png pilot-intake/manifest.json pilot-intake/receipt.json
+```
+
+Select a crop covering the target and adjacent roof. Intake only supports 8-bit RGB north-up square-pixel MGA zone 54/55 orthophotos (GDA94 or GDA2020) with complete pixels in the crop, no warp or resampling. The adapter checks every output band against its native input window and writes a plain PNG without source georeferencing; the separate sidecar retains native offsets, both affines, reported accuracy, and both file hashes. See [GDAL's affine reference](https://gdal.org/en/stable/tutorials/geotransforms_tut.html). The offline receipt rechecks the PNG bytes and internally consistent metadata without a key, upload, or inference; it does not reopen the GeoTIFF or authenticate the declaration. Keep the package together; rerun preparation from the original if provenance is unclear. Only the PNG is eligible to send after separate approval, never the sidecar or receipt.
+
+Use the PNG and declared scale in the existing image editor and compare the reviewed outline against independently measured plan lengths and area, not a trace from the same raster. The 10 × 5 m fixture describes projected grid extent, not proof of roof accuracy or surveyed ground distance. Do not infer pitch or release manufacturing inputs from the crop.
