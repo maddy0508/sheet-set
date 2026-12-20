@@ -1,0 +1,35 @@
+import {useState} from 'react'
+import type {RoofMeasurementRevision} from '../../../packages/jobs/roof-geometry.ts'
+import {listRoofMeasurements} from './job-store'
+
+export function RoofPlanExport({jobId,history}:{jobId:string;history:RoofMeasurementRevision[]}){
+ const [selection,setSelection]=useState(''),[busy,setBusy]=useState(false),[status,setStatus]=useState('')
+ const chosen=history.find(row=>row.id===selection)??history[0]
+ async function download(){
+  if(!chosen||busy)return
+  setBusy(true);setStatus('')
+  try{
+   const row=(await listRoofMeasurements(jobId)).find(row=>row.id===chosen.id)
+   if(!row||JSON.stringify(row)!==JSON.stringify(chosen))throw Error('Saved revision changed or is unavailable. Reopen the job and try again.')
+   const {renderDraftRoofPlan}=await import('../../../packages/jobs/roof-plan-pdf.ts')
+   const bytes=await renderDraftRoofPlan(row)
+   const url=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:'application/pdf'}))
+   try{
+    const link=document.createElement('a')
+    link.href=url;link.download='sheet-set-roof-plan-r'+row.revision+'-'+row.id+'.pdf'
+    document.body.append(link);link.click();link.remove()
+    setStatus('Draft plan for revision '+row.revision+' prepared.')
+   }finally{window.setTimeout(()=>URL.revokeObjectURL(url),10000)}
+  }catch(cause){setStatus(cause instanceof Error?cause.message:'Could not prepare the saved plan.')}
+  finally{setBusy(false)}
+ }
+ return <details><summary>Saved roof plan PDF</summary>
+  <p>Draft only — not for manufacture. Export uses only the selected saved measurement, never unsaved edits. Print the A4 PDF at 100% (actual size) and check its scale bar.</p>
+  <div className="field"><label htmlFor="saved-plan-revision">Saved plan revision</label><select id="saved-plan-revision" value={selection&&chosen?.id===selection?selection:''} onChange={e=>{setSelection(e.target.value);setStatus('')}} disabled={busy}>
+   <option value="">Latest saved revision ({history[0]?.revision})</option>
+   {history.map(row=><option key={row.id} value={row.id}>Revision {row.revision} · {row.source}</option>)}
+  </select></div>
+  <button type="button" disabled={busy||!chosen} onClick={()=>void download()}>Download draft roof plan (A4)</button>
+  <p role="status">{status}</p>
+ </details>
+}

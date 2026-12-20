@@ -28,6 +28,8 @@ import type { Locator, PropertyLocationRevision } from '../../../packages/jobs/a
 import {measureRoof} from '../../../packages/jobs/roof-model.ts'
 import {buildRoof3d} from '../../../packages/jobs/roof-3d.ts'
 import type {RoofPlane} from '../../../packages/jobs/roof-model.ts'
+import {validateTopologyEdit} from '../../../packages/jobs/roof-topology.ts'
+import type {TopologyEdit} from '../../../packages/jobs/roof-topology.ts'
 import type { RoofMeasurementRevision } from '../../../packages/jobs/roof-geometry.ts'
 import {planIncomingPage} from '../../../packages/jobs/incoming-jobs.ts'
 import type {JobPage,JobPullCheckpoint} from '../../../packages/jobs/incoming-jobs.ts'
@@ -277,14 +279,14 @@ function announceRoofChange(name=roofChangeChannel){
   channel.close()
  }catch{/* Browsers without BroadcastChannel recheck on focus. */}
 }
-export async function saveRoofMeasurement(jobId:string,expectedRevision:number,planes:RoofPlane[],imageEvidenceId?:string,proposalJson?:string,aiOutline?:AiOutlineReference):Promise<RoofMeasurementRevision>{
+export async function saveRoofMeasurement(jobId:string,expectedRevision:number,planes:RoofPlane[],imageEvidenceId?:string,proposalJson?:string,aiOutline?:AiOutlineReference,topologyEdit?:TopologyEdit):Promise<RoofMeasurementRevision>{
   if(aiOutline&&!imageEvidenceId)throw Error('AI outline requires its original image evidence.')
   if(imageEvidenceId&&proposalJson)throw Error('Only one source frame per measurement revision.')
   const proposal=proposalJson?parseModelProposal(proposalJson):undefined
   const roofTotals=measureRoof(planes)
   buildRoof3d(planes,roofTotals)
   const first=planes[0]!
-  const record:RoofMeasurementRevision={id:crypto.randomUUID(),jobId,revision:expectedRevision+1,createdAt:new Date().toISOString(),source:proposal?'imported-model':imageEvidenceId?'calibrated-image':'manual-field',imageEvidenceId,proposalJson,aiOutline,proposalSource:proposal?.evidence.sourceName,frame:'local-mm',status:'draft',vertices:first.vertices,pitchCentidegrees:first.pitchCentidegrees,measurement:roofTotals.measurements[0]!,planes,roofTotals}
+  const record:RoofMeasurementRevision={id:crypto.randomUUID(),jobId,revision:expectedRevision+1,createdAt:new Date().toISOString(),source:proposal?'imported-model':imageEvidenceId?'calibrated-image':'manual-field',imageEvidenceId,proposalJson,aiOutline,proposalSource:proposal?.evidence.sourceName,frame:'local-mm',status:'draft',vertices:first.vertices,pitchCentidegrees:first.pitchCentidegrees,measurement:roofTotals.measurements[0]!,planes,roofTotals,...(topologyEdit?{topologyEdit}: {})}
   const db=await openDatabase()
   try{
     const tx=db.transaction(['jobs','roofMeasurements','imageEvidence'],'readwrite',{durability:'strict'})
@@ -293,14 +295,16 @@ export async function saveRoofMeasurement(jobId:string,expectedRevision:number,p
     const measurements=tx.objectStore('roofMeasurements')
     const evidence=imageEvidenceId?tx.objectStore('imageEvidence').get(imageEvidenceId):undefined
     const history=measurements.getAll()
-    let conflict=false
+    let conflict=false,topologyError:Error|undefined
     history.onsuccess=()=>{
-      const latest=(history.result as RoofMeasurementRevision[]).filter(row=>row.jobId===jobId).reduce((n,row)=>Math.max(n,row.revision),0)
+      const prior=(history.result as RoofMeasurementRevision[]).filter(row=>row.jobId===jobId)
+      const latest=prior.reduce((n,row)=>Math.max(n,row.revision),0)
+      if(topologyEdit){try{validateTopologyEdit(topologyEdit,prior,record)}catch(cause){topologyError=cause instanceof Error?cause:Error('Invalid topology correction.');tx.abort();return}}
       if(!job.result||latest!==expectedRevision||(imageEvidenceId&&evidence?.result?.jobId!==jobId)){conflict=true;tx.abort();return}
       if(aiOutline){try{const result=parseRoofOutlineRun(aiOutline.runJson,evidence!.result);if(!Number.isInteger(aiOutline.candidateIndex)||!result.candidates[aiOutline.candidateIndex])throw Error('Invalid candidate')}catch{conflict=true;tx.abort();return}}
       measurements.add(record)
     }
-    try{await completion}catch(error){if(conflict)throw Error('Job or measurement revision changed. Reopen the job before saving.');throw error}
+    try{await completion}catch(error){if(topologyError)throw topologyError;if(conflict)throw Error('Job or measurement revision changed. Reopen the job before saving.');throw error}
     announceRoofChange()
     return record
   }finally{db.close()}

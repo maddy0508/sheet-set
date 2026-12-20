@@ -3,6 +3,7 @@ import type {OutlineEvidence} from './ai-outline.ts'
 import {parseModelProposal} from './roof-proposal.ts'
 import {validateImageCalibration} from './image-trace.ts'
 import {measureRoof} from './roof-model.ts'
+import {validateTopologyEdit} from './roof-topology.ts'
 import {buildRoof3d} from './roof-3d.ts'
 import type {RoofMeasurementRevision} from './roof-geometry.ts'
 import type {PropertyLocationRevision} from './address-search.ts'
@@ -38,6 +39,7 @@ export function parseCaptureHistory(input:unknown):CaptureHistory{
     if(typeof r.proposalJson!=='string'||r.imageEvidenceId!==undefined||r.aiOutline!==undefined||parseModelProposal(r.proposalJson).evidence.sourceName!==r.proposalSource)throw Error('Imported geometry requires original model provenance.')
    }else throw Error('Unsupported roof source.')
    const row=r as RoofMeasurementRevision
+   if(row.topologyEdit!==undefined)validateTopologyEdit(row.topologyEdit,(raw.rows.slice(0,i) as RoofMeasurementRevision[]),row)
    const planes=row.planes??[{vertices:row.vertices,pitchCentidegrees:row.pitchCentidegrees}]
    const total=measureRoof(planes);buildRoof3d(planes,total)
    if(canonical(row.vertices)!==canonical(planes[0]!.vertices)||row.pitchCentidegrees!==planes[0]!.pitchCentidegrees||canonical(row.measurement)!==canonical(total.measurements[0])||(row.roofTotals!==undefined&&canonical(row.roofTotals)!==canonical(total)))throw Error('Roof measurements do not match geometry.')

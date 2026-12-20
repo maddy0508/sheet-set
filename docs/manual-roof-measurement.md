@@ -10,3 +10,39 @@ The source imagery remains in its original calibrated-image panel. The plan uses
 Area and selected plane edge comparisons use the canonical calculation. Review changes in pitch, vertices, plan/sloped areas and prior takeoff/estimate revision warnings; existing quotes are immutable. A new takeoff remains restricted to supported geometry and existing draft rules. This slice does not implement plane split/merge, feature annotations beyond existing edge lengths, scaled print/export, full pan, or a physical Android/hosted acceptance test.
 
 Synthetic browser regression: `tests/touch-roof-editor.spec.ts` uses a 390 CSS-pixel touchscreen Chromium context, two adjoining 10 m × 5 m planes, independently calculated 128.45 m² at 30°/45° and 110.94 m² at 30°/20°. It tests invalid draft rejection, undo, offline recovery, a CDP touchscreen vertex drag producing a 37.50 m² trapezoid plus the unchanged 50 m² plane, add/remove and prior revision restoration. `tests/ai-outline.spec.ts` checks raw AI proposal, image bytes and prior quote/estimate/takeoff snapshots across correction, wrong-frame undo and proposal restoration. Neither browser test is physical-device or manufacturing evidence.
+
+### Saved topology corrections and draft plan export
+
+In the roof editor, save a valid geometry revision first. With explicit pitch, fall
+direction and first-vertex elevation on the selected plane, **Split or merge
+planes** offers a bounded diagonal split between two existing non-adjacent
+boundary vertices of a convex plane. For a merge, choose a different plane:
+the two planes must share exactly one matching full edge, have identical pitch
+and fall, agree on elevation datum within half a millimetre of anchor rounding,
+and have a convex combined outline. Unsupported input is rejected without
+replacing the saved measurement. These operations preserve exact projected area;
+new vertex anchors are rounded to the existing whole-mm contract. Both operations
+are undoable. Save independent vertex or pitch changes separately from topology operations; the operation chain is replayed against the saved source to validate the new revision. Save records the operations and the source revision, without
+altering previous measurements or the original image/AI proposal. An imported
+or AI-linked proposal remains draft-only. Existing review and release gates
+still apply. Complex cuts, holes, multi-edge unions and arbitrary splitting
+are not supported by these controls.
+
+**Saved roof plan PDF** offers the latest saved measurement or an explicit
+historical revision. The A4 draft contains a metric vector plan, physical
+scale bar, plane references, pitch, horizontal boundary dimensions, source
+and revision identifiers. It excludes unsaved edits and is marked **NOT FOR
+MANUFACTURE**, even for previously reviewed geometry. It can be generated
+offline from saved local records. Print at actual size (100%); check the
+scale bar if printer settings resize it. This is not a released sheet-cut
+schedule, capping schedule or manufacturing drawing.
+
+Synthetic browser regression (390 × 844 Chromium touch emulation):
+a 10,000 × 5,000 mm plane at 45° produces 14 sheets / 99,708 mm of draft stock
+and a $1,246.35 quote at $12.50/m (no tax). Moving its third vertex to
+(5,000, 5,000) gives 37.50 m² plan area and, from independent strip-envelope
+lengths, 14 sheets / 79,909 mm / $998.86. The earlier estimate and quote
+remain unchanged. Recalculate from the new reviewed revision before quoting;
+a subsequent concave draft is saved but automatic stock/capping and quoting
+remain blocked. Split/merge and historical PDF download are also exercised
+offline. This is browser evidence, not physical Android or hosted validation.

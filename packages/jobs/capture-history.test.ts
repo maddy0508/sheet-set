@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {parseCaptureHistory,planCaptureSync,validateCaptureSources} from './capture-history.ts'
+import {splitPlane} from './roof-topology.ts'
 import {measureRoof} from './roof-model.ts'
 const jobId='40000000-0000-4000-8000-000000000001'
 const plane={vertices:[{x:0,y:0},{x:10000,y:0},{x:10000,y:5000},{x:0,y:5000}],pitchCentidegrees:3000}
@@ -51,4 +52,16 @@ test('imported model keeps the source proposal and rejects stripped provenance',
  assert.doesNotThrow(()=>parseCaptureHistory({...a,rows:[row]}))
  assert.throws(()=>parseCaptureHistory({...a,rows:[{...row,proposalSource:'Different source'}]}))
  assert.throws(()=>parseCaptureHistory({...a,rows:[{...row,proposalJson:undefined}]}))
+})
+
+test('topology operations survive immutable capture history and reject unrelated source revisions',()=>{
+ const originalPlane={...plane,fallAzimuthCentidegrees:18000,anchorHeightMm:0}
+ const original={...roof,planes:[originalPlane],roofTotals:measureRoof([originalPlane])}
+ const planes=splitPlane([originalPlane],0,0,2),roofTotals=measureRoof(planes)
+ const next={...roof,id:b.rows[1]!.id,revision:2,planes,vertices:planes[0]!.vertices,measurement:roofTotals.measurements[0],roofTotals,topologyEdit:{sourceRevisionId:original.id,sourceRevision:1,operations:[{kind:'split',plane:1,vertices:[1,3]}]}}
+ const first=parseCaptureHistory({...a,rows:[original]})
+ const second=parseCaptureHistory({...a,rows:[original,next]})
+ assert.equal(planCaptureSync(first,second),'pull')
+ assert.deepEqual(second.rows[1],next)
+ assert.throws(()=>parseCaptureHistory({...a,rows:[original,{...next,topologyEdit:{...next.topologyEdit,sourceRevisionId:next.id}}]}),/Invalid topology source revision/)
 })
