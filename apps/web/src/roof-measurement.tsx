@@ -1,4 +1,4 @@
-import type {FieldCheck,FieldCheckInput} from '../../../packages/jobs/geometry-review.ts'
+import type {FieldReview,FieldCheckInput} from '../../../packages/jobs/geometry-review.ts'
 import {MeasurementRelease} from './measurement-release'
 import {GeometryReview} from './geometry-review'
 import {PitchConverter} from './pitch-converter'
@@ -7,7 +7,7 @@ import {parseVertices,parsePitch} from '../../../packages/jobs/roof-geometry.ts'
 import type {PointMm,RoofMeasurementRevision} from '../../../packages/jobs/roof-geometry.ts'
 import {measureRoof} from '../../../packages/jobs/roof-model.ts'
 import type {RoofPlane,RoofTotals} from '../../../packages/jobs/roof-model.ts'
-import {listRoofMeasurements,saveRoofMeasurement,roofChangeChannel,listImageEvidence,listFieldChecks,saveFieldCheck,fieldCheckChannel} from './job-store'
+import {listRoofMeasurements,saveRoofMeasurement,roofChangeChannel,listImageEvidence,readFieldReview,saveFieldCheck,fieldCheckChannel} from './job-store'
 import {RoofPlanExport} from './roof-plan-export'
 import {RoofTopologyControls} from './roof-topology-controls'
 import {replayTopology,revisionPlanes,sameTopologyGeometry} from '../../../packages/jobs/roof-topology.ts'
@@ -52,17 +52,18 @@ export function RoofMeasurement({jobId,onDirty,runRoofAi,capture,online=true}:{c
  const [error,setError]=useState(''),[message,setMessage]=useState('')
  const [busy,setBusy]=useState(false),[loadError,setLoadError]=useState(false),[attempt,retry]=useState(0)
  const running=useRef(false),latest=history?.[0],current=inputs[selected]??inputs[0]!
- const [reviewChecks,setReviewChecks]=useState<{roofId:string;rows?:FieldCheck[]}>()
+ const [reviewChecks,setReviewChecks]=useState<{roofId:string;review?:FieldReview}>()
  const [refreshChecks,setRefreshChecks]=useState(0)
- const checks=reviewChecks?.roofId===latest?.id?reviewChecks?.rows:undefined
+ const fieldReview=reviewChecks?.roofId===latest?.id?reviewChecks?.review:undefined
+ const checks=fieldReview?.checks
  useEffect(()=>{
   if(!latest)return
-  const roofId=latest.id
+  const roof=latest,roofId=roof.id
   let generation=0
   const refresh=()=>{
    const n=++generation
-   void listFieldChecks(roofId).then(rows=>{
-    if(n===generation)setReviewChecks(prev=>prev?.roofId===roofId&&JSON.stringify(prev.rows)===JSON.stringify(rows)?prev:{roofId,rows})
+   void readFieldReview(roof).then(review=>{
+    if(n===generation)setReviewChecks(prev=>prev?.roofId===roofId&&JSON.stringify(prev.review)===JSON.stringify(review)?prev:{roofId,review})
    },()=>{if(n===generation)setReviewChecks({roofId})})
   }
   let channel:BroadcastChannel|undefined
@@ -190,7 +191,7 @@ export function RoofMeasurement({jobId,onDirty,runRoofAi,capture,online=true}:{c
    {history.length>0&&<RoofPlanExport jobId={jobId} history={history}/>}
    <p className="muted">Not for manufacture. Use Sync jobs in a connected workspace to transfer saved geometry. Automatic draft edge classification and stock layout require complete 3D geometry.</p>
   </>}
-  {latest&&<MeasurementRelease onRelease={setRelease} key={latest.id} roof={latest} checks={checks} onRefresh={()=>setRefreshChecks(n=>n+1)} dirty={dirty||busy||gestureActive||freshness!=='current'}/>}
+  {latest&&<MeasurementRelease onRelease={setRelease} key={latest.id} roof={latest} fieldReview={fieldReview} onRefresh={()=>setRefreshChecks(n=>n+1)} dirty={dirty||busy||gestureActive||freshness!=='current'}/>}
   <AutomaticTakeoff releaseId={release?.roof.id===latest?.id?release?.id:undefined} jobId={jobId} measurement={latest} geometryDirty={dirty||busy||gestureActive||freshness!=='current'}/>
   <DraftTakeoff/>
  </section>

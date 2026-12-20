@@ -855,13 +855,16 @@ export async function listCommercialSummaries(){
 }
 
 import {canonical} from '../../../packages/jobs/capture-history.ts'
-import {checkOrder,fieldCheck} from '../../../packages/jobs/geometry-review.ts'
+import {fieldCheck,fieldReview} from '../../../packages/jobs/geometry-review.ts'
 import type {FieldCheck,FieldCheckInput} from '../../../packages/jobs/geometry-review.ts'
 export const fieldCheckChannel='sheet-set-field-checks'
-const checksFor=(rows:FieldCheck[],roofId:string)=>rows.filter(r=>r.id.startsWith('field-check:')&&r.roofId===roofId).sort(checkOrder)
-export async function listFieldChecks(roofId:string){
+export async function readFieldReview(roof:RoofMeasurementRevision){
  const db=await openDatabase()
- try{const tx=db.transaction('syncMeta'),rows=tx.objectStore('syncMeta').getAll();await committed(tx);return checksFor(rows.result,roofId)}finally{db.close()}
+ try{
+  const tx=db.transaction(['roofMeasurements','syncMeta']),roofs=tx.objectStore('roofMeasurements').getAll(),meta=tx.objectStore('syncMeta').getAll()
+  await committed(tx)
+  return fieldReview(roof,roofs.result,meta.result.filter(r=>r.id.startsWith('field-check:')))
+ }finally{db.close()}
 }
 export async function saveFieldCheck(roof:RoofMeasurementRevision,input:FieldCheckInput){
  const db=await openDatabase()
@@ -901,7 +904,8 @@ export async function signMeasurement(roof:RoofMeasurementRevision,review:Review
    const latest=(rows.result as RoofMeasurementRevision[]).filter(r=>r.jobId===roof.jobId).sort((a,b)=>b.revision-a.revision)[0]
    const count=history.result.filter(r=>r.id.startsWith('release:')&&r.jobId===roof.jobId).length
    if(!job.result||latest?.id!==roof.id||count!==previous)return
-   const checks=checksFor(history.result,latest.id)
+   const {checks,priorIssues}=fieldReview(latest,rows.result,history.result.filter(r=>r.id.startsWith('field-check:')))
+   if(priorIssues.length){reason=priorIssues.join(' ');return}
    if(canonical(checks)!==canonical(review.fieldChecks??[])){
     reason='Field checks changed. Review the latest comparisons before signing.'
     return
