@@ -1,0 +1,39 @@
+{
+  "description": "SYNTHETIC numeric-mask invariant smoke test; not Australian imagery, not trained or real model accuracy. Cases are independent examples, not site-level benchmark population.",
+  "sites": [
+    {"id":"adjacent-roofs","condition":"adjacent / wrong-building risk","width":10,"height":10,"truth":{"building":"target-A","pixels":[11,12,13,14,21,22,23,24,31,32,33,34,41,42,43,44]}},
+    {"id":"tree-occlusion","condition":"tree / target exists but insufficient visible boundary","width":10,"height":10,"truth":{"building":"target-A","pixels":[11,12,13,14,21,22,23,24,31,32,33,34,41,42,43,44]}},
+    {"id":"deep-shadow","condition":"shadow / partial boundary risk","width":10,"height":10,"truth":{"building":"target-A","pixels":[11,12,13,14,21,22,23,24,31,32,33,34,41,42,43,44]}},
+    {"id":"metal-glare","condition":"metal glare / false seam risk","width":10,"height":10,"truth":{"building":"target-A","pixels":[51,52,53,54,61,62,63,64,71,72,73,74,81,82,83,84]}},
+    {"id":"no-match","condition":"no matching building","width":10,"height":10,"truth":null},
+    {"id":"uncertain-anchor","condition":"address point between buildings","width":10,"height":10,"truth":null},
+    {"id":"roof-overlap","condition":"overlapping candidates / cannot disambiguate","width":10,"height":10,"truth":null},
+    {"id":"crop-edge","condition":"target clipped by source chip edge","width":10,"height":10,"truth":null}
+  ],
+  "baseline": {
+    "model": "synthetic-naive-fixture",
+    "predictions": [
+      {"id":"adjacent-roofs","building":"neighbor-B","pixels":[16,17,18,19,26,27,28,29,36,37,38,39,46,47,48,49]},
+      {"id":"tree-occlusion","reason":"occluded"},
+      {"id":"deep-shadow","building":"target-A","pixels":[11,12,13,14,21,22,23,24,31,32,33,34,41,42]},
+      {"id":"metal-glare","building":"target-A","pixels":[51,52,53,54,61,62,63,64,71,72,73,74,81,82,83]},
+      {"id":"no-match","reason":"no-match"},
+      {"id":"uncertain-anchor","reason":"ambiguous-target"},
+      {"id":"roof-overlap","reason":"overlap"},
+      {"id":"crop-edge","reason":"crop-boundary"}
+    ]
+  },
+  "candidate": {
+    "model": "synthetic-reviewed-fixture",
+    "predictions": [
+      {"id":"adjacent-roofs","building":"target-A","pixels":[11,12,13,14,21,22,23,24,31,32,33,34,41,42,43,44]},
+      {"id":"tree-occlusion","reason":"occluded"},
+      {"id":"deep-shadow","building":"target-A","pixels":[11,12,13,14,21,22,23,24,31,32,33,34,41,42,43,44]},
+      {"id":"metal-glare","building":"target-A","pixels":[51,52,53,54,61,62,63,64,71,72,73,74,81,82,83,84]},
+      {"id":"no-match","reason":"no-match"},
+      {"id":"uncertain-anchor","reason":"ambiguous-target"},
+      {"id":"roof-overlap","reason":"overlap"},
+      {"id":"crop-edge","reason":"crop-boundary"}
+    ]
+  }
+}

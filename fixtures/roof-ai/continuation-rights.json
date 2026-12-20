@@ -1,0 +1,28 @@
+{
+  "now": "2026-12-21T01:00:00Z",
+  "externalExpiry": "2026-12-21T00:00:00Z",
+  "cases": [
+    {
+      "id": "external-expired",
+      "localExpiry": "2027-01-01T00:00:00Z",
+      "offline": true,
+      "expected": {
+        "imageVisible": true,
+        "externalRequests": 0,
+        "manualAvailable": true
+      }
+    },
+    {
+      "id": "retention-expired",
+      "localExpiry": "2026-12-21T00:00:00Z",
+      "offline": true,
+      "expected": {
+        "imageVisible": false,
+        "externalRequests": 0,
+        "manualAvailable": true,
+        "restrictedBytesRemoved": true,
+        "processorDeletion": "unverified"
+      }
+    }
+  ]
+}

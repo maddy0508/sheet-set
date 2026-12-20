@@ -1,0 +1,97 @@
+{
+  "proposalId": "features-001",
+  "features": [
+    {
+      "id": "F1",
+      "type": "valley",
+      "verticesMm": [
+        [
+          3000,
+          2000
+        ],
+        [
+          6000,
+          4000
+        ]
+      ],
+      "adjacentPlanes": [
+        "P1",
+        "P2"
+      ]
+    },
+    {
+      "id": "F2",
+      "type": "skylight",
+      "verticesMm": [
+        [
+          7000,
+          1000
+        ],
+        [
+          8200,
+          1000
+        ],
+        [
+          8200,
+          2000
+        ],
+        [
+          7000,
+          2000
+        ]
+      ]
+    }
+  ],
+  "events": [
+    {
+      "action": "correct",
+      "feature": "F2",
+      "verticesMm": [
+        [
+          7000,
+          1000
+        ],
+        [
+          8000,
+          1000
+        ],
+        [
+          8000,
+          2000
+        ],
+        [
+          7000,
+          2000
+        ]
+      ]
+    },
+    {
+      "action": "save",
+      "revision": "R1"
+    },
+    {
+      "action": "replace-plane",
+      "old": "P2",
+      "new": "P3"
+    },
+    {
+      "action": "save",
+      "revision": "R2"
+    },
+    {
+      "action": "reopen",
+      "revision": "R2"
+    },
+    {
+      "action": "restore",
+      "revision": "R1"
+    }
+  ],
+  "expected": {
+    "originalSkylightAreaMm2": 1200000,
+    "reviewedSkylightAreaMm2": 1000000,
+    "changedValleyStatus": "review-required",
+    "materialQuantityDelta": 0,
+    "originalProposalUnchanged": true
+  }
+}

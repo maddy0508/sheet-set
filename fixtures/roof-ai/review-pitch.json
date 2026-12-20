@@ -1,0 +1,56 @@
+{
+  "units": "mm",
+  "cases": [
+    {
+      "id": "surface",
+      "kind": "roof-surface",
+      "points": [
+        [
+          0,
+          0,
+          100000
+        ],
+        [
+          10000,
+          0,
+          100000
+        ],
+        [
+          0,
+          3000,
+          101500
+        ],
+        [
+          10000,
+          3000,
+          101500
+        ]
+      ],
+      "expectedPitchDeg": 26.565051177,
+      "expectedAreaM2": 33.541019662
+    },
+    {
+      "id": "terrain",
+      "kind": "terrain",
+      "expectedPitchDeg": null,
+      "expectedAreaM2": null
+    },
+    {
+      "id": "mixed-units",
+      "units": [
+        "mm",
+        "m",
+        "mm"
+      ],
+      "expectedPitchDeg": null,
+      "expectedAreaM2": null
+    },
+    {
+      "id": "conflict",
+      "measuredPitchDeg": 30,
+      "surfacePitchDeg": 26.565051177,
+      "expectedPitchDeg": null,
+      "expectedAreaM2": null
+    }
+  ]
+}

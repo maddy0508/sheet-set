@@ -1,0 +1,105 @@
+{
+  "syntheticOnly": true,
+  "assets": [
+    {
+      "id": "synthetic-a",
+      "source": "synthetic-original",
+      "termsReference": "original synthetic fixture, no third-party imagery",
+      "rightsReviewer": "offline-harness",
+      "sha256": "128580c91477cf956e5824af4948f946578a6243c54e40019970dca9f1aa01eb",
+      "siteId": "synthetic-site-a",
+      "blockId": "synthetic-block-a",
+      "captureGroupId": "synthetic-capture-a",
+      "overlapGroupId": "synthetic-overlap-a",
+      "split": "train",
+      "rights": {
+        "display": true,
+        "crop": true,
+        "cache": true,
+        "uploadToRoboflow": true,
+        "train": true,
+        "retainLabels": true,
+        "commercialDerivedGeometry": true,
+        "storeOriginal": true,
+        "commercialInference": true,
+        "evaluation": true
+      },
+      "independentTruthReference": null
+    },
+    {
+      "id": "synthetic-b",
+      "source": "synthetic-original",
+      "termsReference": "original synthetic fixture, no third-party imagery",
+      "rightsReviewer": "offline-harness",
+      "sha256": "7be790f09fef5124d31feb82c3a86a19572d5dd2673ab90d8dbedf94a2934b35",
+      "siteId": "synthetic-site-b",
+      "blockId": "synthetic-block-b",
+      "captureGroupId": "synthetic-capture-b",
+      "overlapGroupId": "synthetic-overlap-b",
+      "split": "valid",
+      "rights": {
+        "display": true,
+        "crop": true,
+        "cache": true,
+        "uploadToRoboflow": true,
+        "train": true,
+        "retainLabels": true,
+        "commercialDerivedGeometry": true,
+        "storeOriginal": true,
+        "commercialInference": true,
+        "evaluation": true
+      },
+      "independentTruthReference": "synthetic geometry specification"
+    },
+    {
+      "id": "synthetic-c",
+      "source": "synthetic-original",
+      "termsReference": "original synthetic fixture, no third-party imagery",
+      "rightsReviewer": "offline-harness",
+      "sha256": "adfc8fcde305e9b1bac6bf22d0a56515d59cfbc4b7c8691dffb703ad2713483a",
+      "siteId": "synthetic-site-c",
+      "blockId": "synthetic-block-c",
+      "captureGroupId": "synthetic-capture-c",
+      "overlapGroupId": "synthetic-overlap-c",
+      "split": "test",
+      "rights": {
+        "display": true,
+        "crop": true,
+        "cache": true,
+        "uploadToRoboflow": true,
+        "train": true,
+        "retainLabels": true,
+        "commercialDerivedGeometry": true,
+        "storeOriginal": true,
+        "commercialInference": true,
+        "evaluation": true
+      },
+      "independentTruthReference": "synthetic geometry specification"
+    },
+    {
+      "id": "synthetic-d",
+      "source": "synthetic-original",
+      "termsReference": "original synthetic fixture, no third-party imagery",
+      "rightsReviewer": "offline-harness",
+      "sha256": "99344548b962fcae811b71e5ab4e197821a5511c2809a585560327802730d651",
+      "siteId": "synthetic-site-d",
+      "blockId": "synthetic-block-d",
+      "captureGroupId": "synthetic-capture-d",
+      "overlapGroupId": "synthetic-overlap-d",
+      "split": "blind",
+      "rights": {
+        "display": true,
+        "crop": true,
+        "cache": true,
+        "uploadToRoboflow": true,
+        "train": true,
+        "retainLabels": true,
+        "commercialDerivedGeometry": true,
+        "storeOriginal": true,
+        "commercialInference": true,
+        "evaluation": true
+      },
+      "independentTruthReference": "synthetic geometry specification"
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+{
+  "old": {
+    "id": "capture-A",
+    "originMm": [
+      0,
+      0
+    ],
+    "gsdMm": 100,
+    "sizePx": [
+      140,
+      100
+    ],
+    "outlinePx": [
+      [
+        20,
+        20
+      ],
+      [
+        120,
+        20
+      ],
+      [
+        120,
+        80
+      ],
+      [
+        20,
+        80
+      ]
+    ]
+  },
+  "new": {
+    "id": "capture-B",
+    "originMm": [
+      1000,
+      500
+    ],
+    "gsdMm": 50,
+    "sizePx": [
+      260,
+      180
+    ],
+    "expectedOutlinePx": [
+      [
+        20,
+        30
+      ],
+      [
+        220,
+        30
+      ],
+      [
+        220,
+        150
+      ],
+      [
+        20,
+        150
+      ]
+    ]
+  },
+  "groundMm": [
+    [
+      2000,
+      2000
+    ],
+    [
+      12000,
+      2000
+    ],
+    [
+      12000,
+      8000
+    ],
+    [
+      2000,
+      8000
+    ]
+  ],
+  "expected": {
+    "oldAreaMm2": 60000000,
+    "naiveNewAreaMm2": 15000000,
+    "transformedAreaMm2": 60000000,
+    "originalRetained": true,
+    "newReviewRequired": true
+  }
+}

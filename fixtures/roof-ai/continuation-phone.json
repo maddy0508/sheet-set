@@ -1,0 +1,40 @@
+{
+  "viewports": [
+    {
+      "width": 320,
+      "height": 640
+    },
+    {
+      "width": 390,
+      "height": 844
+    }
+  ],
+  "jobId": "synthetic-job-001",
+  "savedRevision": "R1",
+  "cases": [
+    {
+      "id": "no-coverage",
+      "message": "No aerial imagery covers this property."
+    },
+    {
+      "id": "low-quality",
+      "message": "This image is not suitable for measurement."
+    },
+    {
+      "id": "wrong-roof",
+      "message": "The proposed roof does not match your selected building."
+    },
+    {
+      "id": "service-failure",
+      "message": "Roof analysis is unavailable. Your saved work is safe."
+    }
+  ],
+  "expected": {
+    "jobPreserved": true,
+    "savedRevisionPreserved": true,
+    "manualAction": "Trace manually",
+    "horizontalOverflow": false,
+    "automaticRetry": false,
+    "focus": "failure heading then manual action in tab order"
+  }
+}
