@@ -376,27 +376,31 @@ export async function listTakeoffs(jobId:string):Promise<TakeoffRevision[]>{
   return (req.result as TakeoffRevision[]).filter(row=>row.jobId===jobId).sort((a,b)=>b.revision-a.revision)
  }finally{db.close()}
 }
-export async function saveTakeoff(jobId:string,measurement:RoofMeasurementRevision,expectedRevision:number,settings:TakeoffSettings,expectedRelease:string|undefined):Promise<TakeoffRevision>{
+export async function saveTakeoff(jobId:string,measurement:RoofMeasurementRevision,expectedRevision:number,settings:TakeoffSettings,expectedRelease:string|undefined,profileId?:string):Promise<TakeoffRevision>{
  const result=deriveRoofTakeoff(measurement.planes??[{vertices:measurement.vertices,pitchCentidegrees:measurement.pitchCentidegrees}],settings)
  if(!result||measurement.jobId!==jobId)throw Error('Complete saved roof geometry is required.')
  const record:TakeoffRevision={id:crypto.randomUUID(),jobId,measurementId:measurement.id,measurementRevision:measurement.revision,revision:expectedRevision+1,createdAt:new Date().toISOString(),settings:{...settings},result,status:'draft',algorithm:'convex-strip-v1'}
  const db=await openDatabase()
  try{
-  const tx=db.transaction(['jobs','roofMeasurements','takeoffs','syncMeta'],'readwrite',{durability:'strict'}),completion=committed(tx)
+  const stores=['jobs','roofMeasurements','takeoffs','syncMeta']
+  if(profileId)stores.push('materialProfiles')
+  const tx=db.transaction(stores,'readwrite',{durability:'strict'}),completion=committed(tx)
   const job=tx.objectStore('jobs').get(jobId),roof=tx.objectStore('roofMeasurements').getAll(),takeoffs=tx.objectStore('takeoffs')
   const meta=tx.objectStore('syncMeta'),links=meta.getAll()
+  const profile=profileId?tx.objectStore('materialProfiles').get(profileId):undefined
   const history=takeoffs.getAll()
-  let conflict=false
+  let conflict:string|undefined
   history.onsuccess=()=>{
    const latest=(roof.result as RoofMeasurementRevision[]).filter(r=>r.jobId===jobId).sort((a,b)=>b.revision-a.revision)[0]
    const revision=(history.result as TakeoffRevision[]).filter(r=>r.jobId===jobId).reduce((n,r)=>Math.max(n,r.revision),0)
-   if(!job.result||latest?.id!==measurement.id||revision!==expectedRevision){conflict=true;tx.abort();return}
+   if(!job.result||latest?.id!==measurement.id||revision!==expectedRevision){conflict='Roof, release or takeoff revision changed. Reopen the job before saving.';tx.abort();return}
    const release=(links.result as Release[]).filter(r=>r.id.startsWith('release:')&&r.jobId===jobId&&r.roof.id===latest.id).sort((a,b)=>b.revision-a.revision)[0]
-   if(release?.id!==expectedRelease){conflict=true;tx.abort();return}
+   if(release?.id!==expectedRelease){conflict='Roof, release or takeoff revision changed. Reopen the job before saving.';tx.abort();return}
+   if(profile&&profile.result?.coverWidthMm!==settings.coverWidthMm){conflict='Changed material profile prevented this save. Review the latest cover width or choose manual cover width.';tx.abort();return}
    if(release)meta.add({id:'takeoff-release:'+record.id,releaseId:release.id})
    takeoffs.add(record)
   }
-  try{await completion}catch(error){if(conflict)throw Error('Roof, release or takeoff revision changed. Reopen the job before saving.');throw error}
+  try{await completion}catch(error){if(conflict)throw Error(conflict);throw error}
   return record
  }finally{db.close()}
 }
