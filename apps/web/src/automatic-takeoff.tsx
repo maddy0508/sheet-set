@@ -3,6 +3,7 @@ import {deriveRoofTakeoff} from '../../../packages/jobs/roof-takeoff.ts'
 import type {RoofTakeoff,TakeoffRevision,TakeoffSettings} from '../../../packages/jobs/roof-takeoff.ts'
 import type {RoofMeasurementRevision} from '../../../packages/jobs/roof-geometry.ts'
 import {DraftEstimate} from './draft-estimate'
+import {SavedMaterialSummaries} from './saved-material-summaries'
 import type {MaterialProfile} from '../../../packages/jobs/estimate.ts'
 import {materialSummary} from '../../../packages/jobs/material-summary.ts'
 import {takeoffRelease,profileChannel,listMaterialProfiles,listTakeoffs,saveTakeoff,listRoofMeasurements} from './job-store'
@@ -113,6 +114,7 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty,releaseId}:{re
  {saved&&<><button type="button" disabled={!result||geometryDirty||!same} onClick={()=>void downloadSummary()}>Download draft material summary</button>
  <p>Plain text includes job and revision IDs, geometry and stock lengths. Keep the file private.</p></>}
  </fieldset>
+ {!!history?.length&&<SavedMaterialSummaries jobId={jobId} history={history}/>}
  {saved&&<>
  <p>Saved takeoff revision {saved.revision} · measurement revision {saved.measurementRevision} · {saved.algorithm}</p>
  {!checked?<p>Checking local measurement sign-off…</p>:checked.failed?
