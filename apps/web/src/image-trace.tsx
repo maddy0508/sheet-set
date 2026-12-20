@@ -7,6 +7,7 @@ import {parseGroundScale,validateImageCalibration,parseImageCaptureMetadata,trac
 import type {ImageEvidence} from '../../../packages/jobs/image-trace.ts'
 import {listImageEvidence,saveImageEvidence} from './job-store'
 import {parseRoofOutlineRun} from '../../../packages/jobs/ai-outline.ts'
+import {matchNativeRoofEvidence,parsePilotFieldReference,compareNativeRoofPilot} from '../../../packages/jobs/native-roof-pilot.ts'
 import type {HostedOutline} from '../../../packages/jobs/hosted-outline.ts'
 import {loadSampleRoof,type SampleId} from './sample-roof-imagery'
 import type {AiOutlineReference} from '../../../packages/jobs/ai-outline.ts'
@@ -21,6 +22,10 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi,star
  const [message,setMessage]=useState(''),[error,setError]=useState(''),[trace,setTrace]=useState(''),[drawing,setDrawing]=useState(false),[url,setUrl]=useState('')
  const [runJson,setRunJson]=useState(''),[aiReference,setAiReference]=useState<AiOutlineReference|undefined>(undefined)
  const [reviewedOutline,setReviewedOutline]=useState('')
+ const [pilotMode,setPilotMode]=useState(false),[manifestJson,setManifestJson]=useState(''),[fieldJson,setFieldJson]=useState('')
+ const [pilotError,setPilotError]=useState('')
+ const [verifiedPilot,setVerifiedPilot]=useState<{key:string;capture:Awaited<ReturnType<typeof matchNativeRoofEvidence>>;reference:ReturnType<typeof parsePilotFieldReference>}>()
+
  const [cloudConsent,setCloudConsent]=useState(false),[aiBusy,setAiBusy]=useState(false)
  type Step={text:string;source?:AiOutlineReference}
  const [past,setPast]=useState<Step[]>([]),[future,setFuture]=useState<Step[]>([])
@@ -42,8 +47,20 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi,star
  let aiResult:ReturnType<typeof parseRoofOutlineRun>|null=null,aiError=''
  if(runJson.trim()&&record){try{aiResult=parseRoofOutlineRun(runJson,record)}catch(cause){aiError=cause instanceof Error?cause.message:'Invalid AI result.'}}
  const matchingOutline=!!aiReference&&aiReference.runJson===runJson&&!!aiResult?.candidates[aiReference.candidateIndex]
- const outlineReady=!aiReference||(matchingOutline&&reviewedOutline===traceKey)
- useEffect(()=>{setReviewedOutline('');setTrace('');setVertex(-1);setDrawing(false);setPast([]);setFuture([]);setRunJson('');setAiReference(undefined);setCloudConsent(false);setAccepted('');setZoom(1)},[selected])
+ const pilotKey=JSON.stringify([record?.id,manifestJson,fieldJson])
+ const pilot=pilotMode&&verifiedPilot?.key===pilotKey?verifiedPilot:undefined
+ async function verifyPilot(){
+  if(!record||working.current||disabled)return
+  working.current=true;setBusy(true);setPilotError('');setVerifiedPilot(undefined);setReviewedOutline('')
+  try{
+   const capture=await matchNativeRoofEvidence(record,JSON.parse(manifestJson))
+   const reference=parsePilotFieldReference(JSON.parse(fieldJson),capture)
+   setVerifiedPilot({key:pilotKey,capture,reference})
+  }catch(cause){setPilotError(cause instanceof Error?cause.message:'Pilot evidence could not be verified.')}
+  finally{working.current=false;setBusy(false)}
+ }
+
+ useEffect(()=>{setReviewedOutline('');setTrace('');setVertex(-1);setDrawing(false);setPast([]);setFuture([]);setRunJson('');setAiReference(undefined);setCloudConsent(false);setAccepted('');setZoom(1);setPilotMode(false);setManifestJson('');setFieldJson('');setVerifiedPilot(undefined);setPilotError('')},[selected])
  useEffect(()=>{
   let active=true
   listImageEvidence(jobId).then(rows=>{if(active){setRecords(rows);setSelected(rows.find(row=>row.id===activeEvidenceId)?.id??rows[0]?.id??'')}},()=>{if(active)setError('Image evidence could not be loaded.')})
@@ -101,6 +118,19 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi,star
  if(trace.trim()&&record){
   try{pixels=parseVertices(trace);local=traceToLocalPlane(record,pixels)}catch(cause){validation=cause instanceof Error?cause.message:'Invalid trace.'}
  }
+ let comparison:ReturnType<typeof compareNativeRoofPilot>|undefined,comparisonError=''
+ if(pilot&&matchingOutline&&aiReference&&local){
+  try{comparison=compareNativeRoofPilot(pilot.capture,pilot.reference,runJson,aiReference.candidateIndex,pixels)}
+  catch(cause){comparisonError=cause instanceof Error?cause.message:'Pilot comparison failed.'}
+ }
+ const outlineReady=!aiReference||(matchingOutline&&reviewedOutline===traceKey&&(!pilotMode||!!comparison))
+ function downloadPilotComparison(){
+  if(!comparison||!outlineReady||!record)return
+  const report={...comparison,evidenceId:record.id,operatorConfirmedCorrectBuilding:true,operatorConfirmedCornerCorrespondence:true}
+  const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)+'\n'],{type:'application/json'}))
+  const link=document.createElement('a');link.href=url;link.download='roof-pilot-comparison.json';link.click()
+  setTimeout(()=>URL.revokeObjectURL(url),1000)
+ }
  function click(event:MouseEvent<SVGSVGElement>){
   if((!drawing&&vertex<0)||!record||disabled||busy)return
   const matrix=svg.current?.getScreenCTM()
@@ -151,7 +181,17 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi,star
     <polygon points={pixels.map(p=>p.x+','+p.y).join(' ')} fill="#1fb6c9" fillOpacity=".25" stroke="#1fb6c9" strokeWidth="2" vectorEffect="non-scaling-stroke"/>
     {pixels.map((p,i)=><circle key={i} cx={p.x} cy={p.y} r={Math.max(record.widthPx,record.heightPx)/100} fill={i===vertex?'#ffb548':'#fff'}/>)}
    </svg></div></>}
-   {record.aiAllowed&&runRoofAi&&<section><h3>Detect roof with AI</h3><p>Send the selected PNG (maximum 4 MB) through Supabase to Roboflow SAM 3. One attempt may consume credits; no automatic retry. Limits: 3 attempts per 24 hours, 10 per 30 days.</p><label className="check-field"><input type="checkbox" checked={cloudConsent} disabled={busy||disabled} onChange={e=>setCloudConsent(e.target.checked)}/> I authorise third-party processing of this exact image and confirm the source licence permits it.</label><button type="button" className="primary" disabled={!online||!cloudConsent||busy||disabled||record.blob.type!=='image/png'||record.blob.size>4000000} onClick={()=>void detect()}>{aiBusy?'Detecting roof…':'Detect roof with AI'}</button></section>}
+   {record.aiAllowed&&<section><label className="check-field"><input type="checkbox" checked={pilotMode} disabled={busy||disabled} onChange={e=>{setPilotMode(e.target.checked);setReviewedOutline('')}}/> Verify native survey pilot against independent field measurements</label>
+    {pilotMode&&<fieldset disabled={busy||disabled}>
+     <p>Paste the native crop manifest and independent field/survey record for this exact image. No imagery is sent. Candidate and field-check corners must match; vertex numbers start at 1.</p>
+     <label>Native pilot manifest JSON <textarea value={manifestJson} maxLength={10000} rows={4} onChange={e=>{setManifestJson(e.target.value);setReviewedOutline('');setPilotError('')}}/></label>
+     <label>Independent field record JSON <textarea value={fieldJson} maxLength={30000} rows={5} onChange={e=>{setFieldJson(e.target.value);setReviewedOutline('');setPilotError('')}}/></label>
+     <button type="button" disabled={!manifestJson.trim()||!fieldJson.trim()} onClick={()=>void verifyPilot()}>Verify pilot capture and field record</button>
+     {pilotError&&<p role="alert">{pilotError}</p>}
+     {pilot&&<p role="status">Exact PNG bytes, calibration and capture record matched. Independent reference {pilot.reference.referenceId} · target {pilot.reference.buildingReference}. Declared rights still require human review.</p>}
+    </fieldset>}
+   </section>}
+   {record.aiAllowed&&runRoofAi&&!pilotMode&&<section><h3>Detect roof with AI</h3><p>Send the selected PNG (maximum 4 MB) through Supabase to Roboflow SAM 3. One attempt may consume credits; no automatic retry. Limits: 3 attempts per 24 hours, 10 per 30 days.</p><label className="check-field"><input type="checkbox" checked={cloudConsent} disabled={busy||disabled} onChange={e=>setCloudConsent(e.target.checked)}/> I authorise third-party processing of this exact image and confirm the source licence permits it.</label><button type="button" className="primary" disabled={!online||!cloudConsent||busy||disabled||record.blob.type!=='image/png'||record.blob.size>4000000} onClick={()=>void detect()}>{aiBusy?'Detecting roof…':'Detect roof with AI'}</button></section>}
    {record.aiAllowed&&<details open={runJson?true:undefined}><summary>Import Roboflow roof candidates</summary><p>Paste the result JSON from the authorised SAM 3 pilot for this exact image. Select the correct building; Confidence is a model score, not measured accuracy. Low confidence or a wrong building? Reject it and trace manually. Outlines are not roof planes or pitch evidence.</p><label htmlFor="sam3-result">Roboflow pilot JSON</label><textarea id="sam3-result" rows={5} maxLength={2000000} value={runJson} disabled={busy||disabled} onChange={e=>{setRunJson(e.target.value);setReviewedOutline('')}}/>{aiError&&<p role="alert">{aiError}</p>}{aiResult&&<><p>{aiResult.candidates.length} valid candidates · {aiResult.rejected} rejected</p>{aiReference&&<button type="button" disabled={busy||disabled} onClick={()=>{if(window.confirm('Discard this candidate trace and continue manually? The saved image remains unchanged.')){editTrace('',undefined);setRunJson('')}}}>Reject candidate and trace manually</button>}{aiResult.candidates.map((c,i)=><button type="button" key={i} aria-pressed={matchingOutline&&aiReference?.candidateIndex===i} disabled={busy||disabled} onClick={()=>{editTrace(c.pixels.map(p=>p.x+','+p.y).join('\n'),{runJson,candidateIndex:i});setDrawing(false)}}>Preview candidate {i+1} ({Math.round(c.confidence*100)}%)</button>)}</>}</details>}
    <div className="actions"><button type="button" disabled={busy||disabled} aria-pressed={drawing} onClick={()=>{setVertex(-1);setDrawing(v=>!v)}}>{drawing?'Stop adding vertices':'Start adding vertices'}</button><button type="button" disabled={!trace.trim()||busy||disabled} onClick={()=>editTrace(trace.trimEnd().split('\n').slice(0,-1).join('\n'))}>Undo last vertex</button><button type="button" disabled={!trace.trim()||busy||disabled} onClick={()=>editTrace('')}>Clear trace</button></div>
    <fieldset disabled={busy||disabled}>
@@ -169,9 +209,18 @@ export function ImageTrace({jobId,activeEvidenceId,onUse,disabled,runRoofAi,star
    </fieldset>
    <div className="field"><label htmlFor="roof-image-trace">Trace pixel vertices</label><textarea id="roof-image-trace" rows={5} value={trace} onChange={event=>editTrace(event.target.value)} disabled={busy||disabled} placeholder={'0,0\n100,0\n100,50\n0,50'}/></div>
    {validation&&<p role="alert">{validation}</p>}
+   {pilotMode&&aiReference&&!pilot&&<p role="alert">Verify the native capture and independent field record before using a pilot candidate.</p>}
+   {comparisonError&&<p role="alert">{comparisonError}</p>}
+   {comparison&&<section><h3>Independent plan comparison</h3>
+    <p>Original candidate area {(comparison.proposed.planAreaMm2/1000000).toFixed(2)} m² · reviewed area {(comparison.reviewed.planAreaMm2/1000000).toFixed(2)} m² · independent area {(comparison.reference.planAreaMm2/1000000).toFixed(2)} m².</p>
+    <p>Reviewed area difference {(comparison.reviewed.areaDeltaMm2/1000000).toFixed(3)} m² ({comparison.reviewed.areaErrorPercent.toFixed(2)}%). Reference uncertainty ±{comparison.reference.areaUncertaintyMm2/1000000} m². Pitch unknown; surface area unknown.</p>
+    <ul>{comparison.reviewed.checks.map((c,i)=><li key={i}>{c.label}: original {comparison.proposed.checks[i]!.proposedMm} mm · reviewed {c.proposedMm} mm · field {c.lengthMm} mm ±{c.uncertaintyMm} mm · difference {c.deltaMm} mm.</li>)}</ul>
+    <p>Confirm field-check corner correspondence before use. This comparison is not an accuracy certification or manufacture release.</p>
+    <button type="button" disabled={!outlineReady||busy||disabled} onClick={downloadPilotComparison}>Download pilot comparison</button>
+   </section>}
    {aiReference&&<div>
     {matchingOutline?<p>Reviewing candidate {aiReference.candidateIndex+1} on this exact image. A higher score does not prove it is the right roof.</p>:<p role="alert">The AI result changed. Select a candidate from this result or clear the trace and start manually.</p>}
-    <label className="check-field"><input type="checkbox" disabled={!matchingOutline||!local||busy||disabled} checked={matchingOutline&&reviewedOutline===traceKey} onChange={e=>setReviewedOutline(e.target.checked?traceKey:'')}/> I checked that this outline is on the correct building for this job.</label>
+    <label className="check-field"><input type="checkbox" disabled={!matchingOutline||!local||busy||disabled||(pilotMode&&!comparison)} checked={matchingOutline&&reviewedOutline===traceKey} onChange={e=>setReviewedOutline(e.target.checked?traceKey:'')}/> I checked that this outline is on the correct building for this job.{pilotMode?' I also checked the field-check corner correspondence.':''}</label>
    </div>}
    <button className="primary" type="button" disabled={!local||!outlineReady||busy||disabled} onClick={()=>{if(local&&outlineReady&&onUse(record.id,local,aiReference)){setAccepted(traceKey);setDrawing(false)}}}>Use traced plane</button>
    <p className="muted">Trace is temporary until used in a measurement draft. Confirm geometry and save separately. Scale and source permissions are operator-supplied, not independently certified.</p>

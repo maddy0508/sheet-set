@@ -1,0 +1,98 @@
+import {expect,test} from '@playwright/test'
+import {createHash} from 'node:crypto'
+
+test('review native pilot against independent measurements in existing editor without external calls',async({page,context})=>{
+ test.setTimeout(90000)
+ await context.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort())
+ await page.goto('/')
+ await expect(page.getByText('Offline startup ready',{exact:true})).toBeVisible()
+ const encoded=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=100;c.height=100;const g=c.getContext('2d')!
+  g.fillStyle='#b5bca9';g.fillRect(0,0,100,100);g.fillStyle='#667889';g.fillRect(10,10,70,40);g.fillStyle='#999';g.fillRect(10,60,70,30);return c.toDataURL('image/png').split(',')[1]!})
+ const bytes=Buffer.from(encoded,'base64'),hash=createHash('sha256').update(bytes).digest('hex')
+ const now=new Date().toISOString().slice(0,10)
+ const future=new Date(Date.now()+86400000).toISOString().slice(0,10)
+ const manifest={sourceName:'Synthetic native pilot',licence:'Fixture only',imageSha256:hash,sourceSha256:'a'.repeat(64),
+  widthPx:100,heightPx:100,micrometresPerPixel:100000,capturedOn:now,providerImageId:'native-pilot-fixture',horizontalAccuracyMm:50,
+  permissionReference:'Synthetic fixture only',permissionValidUntil:future,displayAndMeasureAllowed:true,commercialAiAllowed:true,cloudUploadAllowed:true,
+  nativeCrop:{epsg:7855,x:10,y:20,sourceWidthPx:120,sourceHeightPx:130,sourceTransform:[300000,.1,0,5900000,0,-.1],cropTransform:[300001,.1,0,5899998,0,-.1]}}
+ const field={schemaVersion:1,imageSha256:hash,providerImageId:manifest.providerImageId,independent:true,method:'field',measuredOn:now,
+  referenceId:'synthetic-reference',buildingReference:'target-A',targetPixel:{x:20,y:20},planAreaMm2:26910000,areaUncertaintyMm2:200000,checks:[
+   {label:'eave',fromVertex:1,toVertex:2,lengthMm:6900,uncertaintyMm:20},{label:'run',fromVertex:2,toVertex:3,lengthMm:3900,uncertaintyMm:20}]}
+ const run={schemaVersion:1,provider:'roboflow',model:'sam3/sam3_final',imageSha256:hash,widthPx:100,heightPx:100,response:{prompt_results:[{prompt_index:0,predictions:[
+  {format:'polygon',confidence:.99,masks:[[[10,60],[80,60],[80,90],[10,90]]]},
+  {format:'polygon',confidence:.62,masks:[[[10,10],[80,10],[80,50],[10,50]]]}
+ ]}]}}
+ await page.getByRole('button',{name:'New job',exact:true}).click()
+ await page.getByLabel('Customer name',{exact:true}).fill('Synthetic native pilot')
+ await page.getByLabel('Property address',{exact:true}).fill('Synthetic site - no real address')
+ await page.getByRole('button',{name:'Save job',exact:true}).click()
+ await page.getByText('Calibrated image tracing',{exact:true}).click()
+ await page.getByLabel('Roof image file',{exact:true}).setInputFiles({name:'native-pilot.png',mimeType:'image/png',buffer:bytes})
+ await page.getByLabel('Image source',{exact:true}).fill(manifest.sourceName)
+ await page.getByLabel('Image licence or permission',{exact:true}).fill(manifest.licence)
+ await page.getByText('Optional imagery provenance',{exact:true}).click()
+ await page.getByLabel('Provider image ID',{exact:true}).fill(manifest.providerImageId)
+ await page.getByLabel('Image capture date',{exact:true}).fill(now)
+ await page.getByLabel('Reported horizontal accuracy (mm)',{exact:true}).fill('50')
+ await page.getByLabel('I confirm this is a calibrated orthorectified image and commercial display, storage and manual measurement are permitted.',{exact:true}).check()
+ await page.getByLabel('The source licence also explicitly permits commercial AI analysis (recorded for proposal imports).',{exact:true}).check()
+ await expect(page.getByRole('button',{name:'Save image evidence',exact:true})).toBeDisabled()
+ await page.getByLabel('Ground scale (mm/pixel)',{exact:true}).fill('100')
+ await page.getByRole('button',{name:'Save image evidence',exact:true}).click()
+ await expect(page.getByText('Image evidence saved on this device',{exact:true})).toBeVisible()
+ await page.getByLabel('Verify native survey pilot against independent field measurements').check()
+ const manifestBox=page.getByLabel('Native pilot manifest JSON')
+ const verify=page.getByRole('button',{name:'Verify pilot capture and field record'})
+ await page.getByLabel('Independent field record JSON').fill(JSON.stringify(field))
+ await manifestBox.fill(JSON.stringify({...manifest,imageSha256:'b'.repeat(64)}))
+ await verify.click()
+ await expect(page.getByText('Image identity, dimensions or permissions invalid.',{exact:true})).toBeVisible()
+ await manifestBox.fill(JSON.stringify({...manifest,micrometresPerPixel:undefined}))
+ await verify.click()
+ await expect(page.getByText('Invalid pilot record measurement or coordinate.',{exact:true})).toBeVisible()
+ await manifestBox.fill(JSON.stringify(manifest))
+ await verify.click()
+ await expect(page.getByText(/Exact PNG bytes, calibration and capture record matched/)).toBeVisible()
+ await page.getByText('Import Roboflow roof candidates',{exact:true}).click()
+ await page.getByLabel('Roboflow pilot JSON',{exact:true}).fill(JSON.stringify(run))
+ const use=page.getByRole('button',{name:'Use traced plane',exact:true})
+ const confirm=page.getByLabel(/I checked that this outline is on the correct building for this job/)
+ await page.getByRole('button',{name:'Preview candidate 1 (99%)',exact:true}).click()
+ await expect(page.getByText(/Wrong or ambiguous building/)).toBeVisible()
+ await expect(confirm).toBeDisabled()
+ await expect(use).toBeDisabled()
+ await page.getByRole('button',{name:'Preview candidate 2 (62%)',exact:true}).click()
+ await expect(page.getByText(/Original candidate area 28.00 m² · reviewed area 28.00 m² · independent area 26.91 m²/)).toBeVisible()
+ await expect(page.getByText(/eave: original 7000 mm · reviewed 7000 mm · field 6900 mm/)).toBeVisible()
+ await confirm.check()
+ await page.getByLabel('Trace pixel vertices',{exact:true}).fill('10,10\n79,10\n79,49\n10,49')
+ await expect(confirm).not.toBeChecked()
+ await expect(use).toBeDisabled()
+ await expect(page.getByText(/Original candidate area 28.00 m² · reviewed area 26.91 m² · independent area 26.91 m²/)).toBeVisible()
+ await confirm.check()
+ const downloadPromise=page.waitForEvent('download')
+ await page.getByRole('button',{name:'Download pilot comparison',exact:true}).click()
+ const download=await downloadPromise
+ expect(download.suggestedFilename()).toBe('roof-pilot-comparison.json')
+ const downloaded=await download.createReadStream()
+ let reportText='';for await(const chunk of downloaded)reportText+=chunk
+ const report=JSON.parse(reportText)
+ expect(report.proposed.areaDeltaMm2).toBe(1090000)
+ expect(report.reviewed.areaDeltaMm2).toBe(0)
+ expect(report.reviewed.pitchCentidegrees).toBeNull()
+ expect(report.rawRun).toBe(JSON.stringify(run))
+ await use.click()
+ await expect(page.getByLabel('Pitch (degrees)',{exact:true})).toHaveValue('')
+ await expect(page.getByText('26.91 m²',{exact:true})).toBeVisible()
+ await page.getByRole('button',{name:'Save measurement draft'}).click()
+ await expect(page.getByText('Measurement revision 1 saved on this device',{exact:true})).toBeVisible()
+ await page.getByText('Measurement release',{exact:true}).click()
+ await expect(page.getByText('Next release blocked',{exact:true})).toBeVisible()
+ await expect(page.getByRole('button',{name:'Release reviewed measurement'})).toBeDisabled()
+ await context.setOffline(true)
+ await page.reload()
+ await page.getByRole('searchbox').fill('Synthetic native pilot')
+ await page.locator('form.search').getByRole('button',{name:/Synthetic site - no real address/}).click()
+ await expect(page.getByText('26.91 m²',{exact:true})).toBeVisible()
+ await expect(page.getByLabel('Pitch (degrees)',{exact:true})).toHaveValue('')
+})

@@ -3,12 +3,12 @@
 Hosted first trial: SAM 3 concept segmentation via Roboflow's documented fixed endpoint. Independent baseline: Grounding DINO (verify checkpoint licence) + Apache-2.0 SAM 2.1. Fine-tuning candidate: RF-DETR instance segmentation, Apache-2.0 core package/checkpoints, not proprietary plus/NAS or semantic variants. No evidence yet that any model wins on Australian metal roofs. COCO benchmarks are not roof benchmarks. Roboflow current free tier advertises 10 monthly credits and private projects; confirm SAM3 credit cost and model/data terms before sending. Disable optional workspace data licensing/training, confirm external processing and retention. No new billing or account created. SAM3 custom Meta licence must be reviewed for this deployment. Source image licence must separately permit commercial AI and third-party processing.
 
 ## One-image pilot (no browser API secret)
-From a trusted workstation with Node 22.18+, set ROBOFLOW_API_KEY securely in the local environment, never in GitHub/browser/chat. Use original calibrated PNG with known ground scale and documented permission. Create manifest.json locally, with fields: imageSha256 (SHA256 of exact PNG), sourceName, licence, micrometresPerPixel (integer), displayAndMeasureAllowed:true, commercialAiAllowed:true, cloudUploadAllowed:true. Verify the rights and exact image first. Run:
+From a trusted workstation with Node 22.18+, set ROBOFLOW_API_KEY securely in the local environment, never in GitHub/browser/chat. Use the native calibrated PNG and full manifest produced by the existing survey GeoTIFF intake below. Both offline preflight and explicit send require the same verified native package; a hand-written scale-only manifest is no longer sufficient. Verify the actual source rights, workspace sharing settings and explicit send approval first. Only then run:
 `node scripts/roboflow-pilot.mjs roof.png manifest.json result.json --send`
 The explicit send flag submits one potentially billable request, never retries, writes result only to a new local file. No automatic selection. Import the identical PNG into job image evidence with commercial AI permission checked, paste result JSON in Import Roboflow roof candidates, preview correct candidate and use traced plane. Review and save draft. Exact image hash/dimensions checked, unsupported disconnected masks or invalid geometry rejected, exact collinear simplification only. Large/complex masks may require manual trace. Original response and candidate index retained in measurement revision; operator may edit geometry. No pitch/elevation invented. No automatic hosted inference or address imagery retrieval in the app yet.
 
 ## Evaluation
-Use 30–50 separately rights-cleared Australian roofs initially, grouped by site; reserve held-out sites (no crop leakage). Include multi-building, shadows, trees, metal reflections, flat/gable/hip and different GSD. Independently verify selected building and ground truth, field measurements where available. Record correct-building rate, mask IoU, boundary error in metres, area error, rejection rate, latency and actual credits. Compare SAM3 against GroundingDINO/SAM2.1 under identical crops and ground truth; select model only after review. Train RF-DETR-Seg if zero-shot misses recurring cases; label building instance and roof planes separately, do not treat perimeter as plane segmentation. Fit planes from authorised DSM/LiDAR/XYZ model; no metric height from RGB alone. Benchmark and actual credentials/data still missing.
+Use 30–50 separately rights-cleared Australian roofs initially, grouped by site; reserve held-out sites (no crop leakage). Include multi-building, shadows, trees, metal reflections, flat/gable/hip and different GSD. Independently verify selected building and ground truth, field measurements where available. Record correct-building rate, mask IoU, boundary error in metres, area error, rejection rate, latency and actual credits. Compare SAM3 against GroundingDINO/SAM2.1 under identical crops and ground truth; select model only after review. Train RF-DETR-Seg if zero-shot misses recurring cases; label building instance and roof planes separately, do not treat perimeter as plane segmentation. Fit planes from authorised DSM/LiDAR/XYZ model; no metric height from RGB alone. The numeric benchmark below exists; real held-out accuracy evidence and approved processing data still do not.
 
 References: https://docs.roboflow.com/models/fr/supported-models/sam3 ; https://roboflow.com/pricing ; https://docs.roboflow.com/platform/billing-and-plans ; https://github.com/roboflow/rf-detr ; https://github.com/facebookresearch/sam3/blob/main/LICENSE ; https://github.com/facebookresearch/sam2 ; https://github.com/IDEA-Research/GroundingDINO .
 
@@ -67,3 +67,45 @@ node scripts/roboflow-pilot.mjs --preflight pilot-intake/roof.png pilot-intake/m
 Select a crop covering the target and adjacent roof. Intake only supports 8-bit RGB north-up square-pixel MGA zone 54/55 orthophotos (GDA94 or GDA2020) with complete pixels in the crop, no warp or resampling. The adapter checks every output band against its native input window and writes a plain PNG without source georeferencing; the separate sidecar retains native offsets, both affines, reported accuracy, and both file hashes. See [GDAL's affine reference](https://gdal.org/en/stable/tutorials/geotransforms_tut.html). The offline receipt rechecks the PNG bytes and internally consistent metadata without a key, upload, or inference; it does not reopen the GeoTIFF or authenticate the declaration. Keep the package together; rerun preparation from the original if provenance is unclear. Only the PNG is eligible to send after separate approval, never the sidecar or receipt.
 
 Use the PNG and declared scale in the existing image editor and compare the reviewed outline against independently measured plan lengths and area, not a trace from the same raster. The 10 × 5 m fixture describes projected grid extent, not proof of roof accuracy or surveyed ground distance. Do not infer pitch or release manufacturing inputs from the crop.
+
+
+### Review a native pilot in the existing editor
+
+This review is entirely local. It reuses the native intake and CLI preflight checks; it does not crop, resample, infer, authenticate a licence or replace the eight-case evaluator.
+
+1. Save the exact native PNG as job image evidence in Calibrated image tracing. Copy source name, licence, ground scale (manifest micrometresPerPixel divided by 1000 in mm/pixel), provider image ID, capture date and reported horizontal accuracy from the manifest. Confirm rights only after checking them.
+2. Enable **Verify native survey pilot against independent field measurements**. Paste the full native manifest and an independent reference record. Keep the actual dated survey/field sketch and original raster separately outside Git. The example below is synthetic; replace every field with the real record. The reference must identify the same roof independently of the prediction, not by measuring the same raster.
+3. After verification, import the result envelope from the separately approved run. Preview candidates. A unique interior target pixel must identify the independently known roof: a wrong, ambiguous, absent or crop-clipped proposal cannot pass the pilot gate. A rejected mask makes the candidate set incomplete. Confirm the correct building and that the field dimensions correspond to the selected candidate's numbered vertices. Edit the trace and reconfirm. If the corner count changes, this pilot requires a fresh mapping rather than guessing correspondences.
+4. Compare original and edited horizontal lengths and projected-grid plan areas against the separately measured values. Account for source accuracy, grid-to-ground scale differences, and field uncertainties before any accuracy judgment; there is no automatic tolerance pass. Download the comparison JSON locally after confirmation and retain it beside the intake and original result. It is not automatically synchronised as part of the measurement revision.
+5. Use the traced plane and save the reviewed **draft**. Original response and candidate index remain linked through the existing provenance path. A new AI candidate clears any previously entered pitch/3D inputs. Pitch and surface area remain unknown without separate verified evidence; this report cannot authorise manufacturing.
+
+Example independent reference record (integer pixel and millimetre units, 1-based vertex numbers; synthetic values only):
+
+```json
+{
+  "schemaVersion": 1,
+  "imageSha256": "<exact native PNG SHA-256>",
+  "providerImageId": "<exact capture asset ID>",
+  "independent": true,
+  "method": "field",
+  "measuredOn": "2026-12-20",
+  "referenceId": "<dated independent field sketch ID>",
+  "buildingReference": "<independently identified intended building>",
+  "targetPixel": {"x": 20, "y": 20},
+  "planAreaMm2": 26910000,
+  "areaUncertaintyMm2": 200000,
+  "checks": [
+    {"label": "eave", "fromVertex": 1, "toVertex": 2, "lengthMm": 6900, "uncertaintyMm": 20},
+    {"label": "run", "fromVertex": 2, "toVertex": 3, "lengthMm": 3900, "uncertaintyMm": 20}
+  ]
+}
+```
+
+The target pixel is an independently identified interior point on the intended building; use the source image and field/site identification, not the model's confidence. Lengths and area are horizontal projected-plan equivalents with documented uncertainty, not sloping sheet lengths. The first real comparison is an individual pilot, not a model benchmark.
+
+```sh
+npm test
+npm run build
+python3 -B -m unittest discover -s scripts -p test_roof_pilot_crop.py
+npx playwright test tests/native-roof-pilot.spec.ts tests/ai-outline.spec.ts
+```
