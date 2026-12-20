@@ -8,6 +8,8 @@ The business owner approves formula decisions, benchmark rights, privacy disclos
 
 Proposed performance targets for review before physical qualification are cold local startup under 3 seconds, search response under 200 ms for 1,000 synthetic jobs and geometry edits under 100 ms for a 100-vertex plane. Record p50 and p95 over 20 repetitions per build and device. Record map, document and sync timing separately under a documented network profile. Record timeouts and failures. Agree provider-specific budgets before grading them. Do not perform live inference for this check.
 
+The browser CI smoke test caps the gzipped JavaScript requested directly by the initial HTML (entry and module preloads) at 180 kB. The invoice PDF engine loads only when rendering, but the offline worker still pre-caches it so the first PDF can be created without reception. This budget is not the full offline installation size or a measured physical-device startup time. The commercial browser test archives its first invoice with networking disabled and checks the recovered PDF bytes after offline reload.
+
 Use desktop Chromium, a physical Android phone plus an independent second device, and supported iPhone and tablet builds. Record exact hardware, OS, browser or native runtime, viewport, connectivity and build before each test. Emulated sizes only qualify browser layout.
 
 ## Common acceptance checks

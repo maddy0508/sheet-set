@@ -2,7 +2,22 @@ import {test,expect} from '@playwright/test'
 import type {Page} from '@playwright/test'
 import {readFile,writeFile} from 'node:fs/promises'
 import {createHash} from 'node:crypto'
+import {gzipSync} from 'node:zlib'
 import {PDFDocument} from 'pdf-lib'
+test('initial HTML JavaScript stays within the startup download budget',async({page})=>{
+ await page.goto('/')
+ const startupPaths=await page.locator('script[type="module"][src], link[rel="modulepreload"][href]').evaluateAll(
+  elements=>[...new Set(elements.map(e=>new URL(e.getAttribute('src')??e.getAttribute('href')!,location.href).pathname))]
+ )
+ expect(startupPaths.length).toBeGreaterThan(0)
+ let compressedBytes=0
+ for(const path of startupPaths){
+  expect(path).toMatch(/^\/assets\/[^/]+\.js$/)
+  compressedBytes+=gzipSync(await readFile(new URL('../apps/web/dist'+path,import.meta.url))).length
+ }
+ expect(compressedBytes).toBeLessThanOrEqual(180_000)
+})
+
 test('quote acceptance, invoice tracking and partial payments survive offline reload',async({page,context,browser},testInfo)=>{
  test.setTimeout(90000)
  await page.route('https://tiles.openfreemap.org/**',route=>route.fulfill({json:{version:8,sources:{},layers:[{id:'background',type:'background',paint:{'background-color':'#102028'}}]}}))
@@ -134,6 +149,8 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
  for(const value of ['$970.00','$276.35','22.17%'])await expect(page.getByText(value,{exact:true})).toBeVisible()
  await expect(page.getByText(/Added Sheets · \$700.00/)).toBeVisible()
  await expect(page.getByText('$1,046.35',{exact:true})).toBeVisible()
+ // This is the first PDF render in this browser, with the network already off.
+ await context.setOffline(true)
  // Observe actual canvas line placement and width in the archived A4 invoice.
  await page.evaluate(()=>{
   const original=CanvasRenderingContext2D.prototype.fillText
@@ -164,7 +181,7 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
  const body=drawn.filter(line=>line.y>=215&&line.text!==''&&!line.text.startsWith('Not a tax invoice')&&!line.text.startsWith('EXTERNAL INVOICE RECORD')).map(line=>line.text).join(' ')
  expect(body).toContain(normalizedScope)
  expect(drawn.filter(line=>/^X+$/.test(line.text)).map(line=>line.text).join('')).toBe('X'.repeat(160))
- await context.setOffline(true);await page.reload()
+ await page.reload()
  const followUp=page.getByRole('button',{name:'Invoice FIXTURE-001 · $1,046.35 outstanding'})
  await expect(followUp).toHaveAccessibleDescription(/5 Estimate Road/)
  await followUp.click()

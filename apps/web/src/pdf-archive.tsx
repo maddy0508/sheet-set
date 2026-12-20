@@ -1,5 +1,4 @@
 import {useEffect,useState} from 'react'
-import {PDFDocument} from 'pdf-lib'
 import {wrapPdfLine} from '../../../packages/jobs/pdf-wrap.ts'
 import type {CommercialState,QuoteSnapshot} from '../../../packages/jobs/commercial.ts'
 import {verifyInvoiceBackground,invoiceTemplateSha256} from '../../../packages/jobs/commercial-document.ts'
@@ -9,6 +8,7 @@ import {readInvoiceTemplate,readPdf,storePdf} from './job-store'
 
 const money=(c:number)=>'$'+(c/100).toFixed(2)
 async function render(state:CommercialState,q:QuoteSnapshot,kind:ArchiveKind){
+ const {PDFDocument}=await import('pdf-lib')
  const invoice=kind==='invoice',template=invoice?await readInvoiceTemplate():null
  const background=template?await createImageBitmap(await verifyInvoiceBackground(template.blob)):null
  const pdf=await PDFDocument.create()
