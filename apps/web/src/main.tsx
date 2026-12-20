@@ -82,16 +82,23 @@ function App({connected}:{connected?:ConnectedControls}) {
     restoreFocus.current = true
   }, [screen.name])
 
+  const updateBlocked = (screen.name!=='jobs' && (screen.name!=='dashboard'||conflictCount>0)) || settingsDirty || measurementDirty || mapDirty || !!connected?.busy
+  function confirmUpdateExit(){
+    return !connection.updateReady || window.confirm('Save any changes you want to keep first. Discard any remaining unsaved edits and leave this workspace?')
+  }
+
   function navigate(name: 'dashboard' | 'jobs' | 'maps' | 'settings') {
     if (name === screen.name) return
-    if (screen.name === 'maps' && mapDirty && !window.confirm('Discard unconfirmed property location?')) return
-    if (screen.name === 'settings' && settingsDirty && !window.confirm('Discard unsaved settings changes?')) return
+    if ((screen.name==='maps'||screen.name==='settings')&&connection.updateReady&&!confirmUpdateExit())return
+    if (!connection.updateReady && screen.name === 'maps' && mapDirty && !window.confirm('Discard unconfirmed property location?')) return
+    if (!connection.updateReady && screen.name === 'settings' && settingsDirty && !window.confirm('Discard unsaved settings changes?')) return
     setSettingsDirty(false)
     setScreen({ name })
   }
 
   function returnToJobs() {
-    if(measurementDirty&&!window.confirm('Discard unsaved measurement changes?'))return
+    if(screen.name==='detail'&&!confirmUpdateExit())return
+    if(!connection.updateReady&&measurementDirty&&!window.confirm('Discard unsaved measurement changes?'))return
     setScreen({ name: 'jobs' })
   }
 
@@ -133,7 +140,7 @@ function App({connected}:{connected?:ConnectedControls}) {
       <header className={screen.name==='maps'?'topbar map-header':'topbar'}>
         <div className="topbar-inner">
           <img className="brand-logo" src={`${import.meta.env.BASE_URL}assets/sheet-set-logo.webp`} alt="Sheet Set" width={210} height={102} />
-          {(screen.name === 'dashboard' || screen.name === 'jobs' || screen.name === 'maps' || screen.name === 'settings') && <nav aria-label="Main navigation">
+          {(screen.name === 'dashboard' || screen.name === 'jobs' || screen.name === 'maps' || screen.name === 'settings') && <nav aria-label="Main navigation" inert={connection.restarting}>
             <button type="button" aria-current={screen.name === 'dashboard' ? 'page' : undefined} onClick={() => navigate('dashboard')}>Dashboard</button>
             <button type="button" aria-current={screen.name === 'jobs' ? 'page' : undefined} onClick={() => navigate('jobs')}>Jobs</button>
             <button type="button" aria-current={screen.name === 'maps' ? 'page' : undefined} onClick={() => navigate('maps')}>Maps</button>
@@ -141,7 +148,14 @@ function App({connected}:{connected?:ConnectedControls}) {
           </nav>}
           <div className="header-status">
             <div className="connection" role="status"><span className={connection.online?'connection-indicator online':'connection-indicator offline'}>{connection.online?'Online':'Offline'}</span><span>{connection.shell}</span></div>
-            {connected&&<section className="header-sync" aria-label="Server connection">
+            {(connection.updateReady||connection.restarting||connection.updateMessage)&&<section className="header-sync app-update" aria-label="Application update">
+              <p role="status">{connection.restarting?'Restarting to update…':connection.updateReady?'Update ready':'Update not confirmed'}</p>
+              {updateBlocked&&<p>Save or deliberately discard edits, then return to Jobs to restart.</p>}
+              <button type="button" disabled={updateBlocked||connection.restarting||!connection.updateReady} onClick={connection.restart}>Restart to update</button>
+              {connection.updateMessage&&<p role="alert">{connection.updateMessage}</p>}
+              {connected&&<p>After restarting, reconnect and sign in. Saved jobs and pending changes stay on this device.</p>}
+            </section>}
+            {connected&&<section inert={connection.restarting} className="header-sync" aria-label="Server connection">
               <p className="operator-state">Verified operator</p>
               <div className="header-actions"><button disabled={connected.busy||!connection.online||settingsDirty||measurementDirty||mapDirty} onClick={connected.sync}>Sync jobs</button><button disabled={connected.busy||settingsDirty||measurementDirty||mapDirty} onClick={connected.signOut}>Sign out</button></div>
               {connected.message&&<p role="status" className="header-sync-message" tabIndex={0}>{connected.message}</p>}
@@ -149,7 +163,7 @@ function App({connected}:{connected?:ConnectedControls}) {
           </div>
         </div>
       </header>
-      <main className={screen.name==='maps'?'map-screen':undefined}>
+      <main inert={connection.restarting} className={screen.name==='maps'?'map-screen':undefined}>
         {(screen.name==='jobs'||screen.name==='dashboard')&&lookup==='error'&&<p role="alert">Quote and invoice lookup unavailable. <button onClick={()=>retryLoad(n=>n+1)}>Retry lookup</button></p>}
         {screen.name === 'maps' && <><h1 className="map-heading" ref={heading} tabIndex={-1}>Maps</h1><Suspense fallback={<p role="status">Loading Maps…</p>}><MapsWorkspace key={connected?.syncVersion??0} rows={rows} initialJobId={mapJobId} online={connection.online} onDirty={setMapDirty} onOpenJob={record=>{if(mapDirty&&!window.confirm('Discard unconfirmed property location?'))return;setScreen({name:'detail',record})}} onNewJob={()=>setScreen({name:'new'})}/></Suspense></>}
         {screen.name === 'settings' && <><h1 className="section-title" ref={heading} tabIndex={-1}>Settings</h1><fieldset disabled={connected?.busy}><Settings key={connected?.syncVersion??0} connected={!!connected} onDirty={setSettingsDirty} /></fieldset></>}
@@ -267,7 +281,7 @@ function App({connected}:{connected?:ConnectedControls}) {
                 )}
               </dl>
             </div>
-            <div className="panel detail"><button onClick={()=>{if(measurementDirty&&!window.confirm('Discard unsaved measurement changes?'))return;setMapJobId(screen.record.job.id);setScreen({name:'maps'})}}>Locate property on map</button></div>
+            <div className="panel detail"><button onClick={()=>{if(!confirmUpdateExit()||(!connection.updateReady&&measurementDirty&&!window.confirm('Discard unsaved measurement changes?')))return;setMapJobId(screen.record.job.id);setScreen({name:'maps'})}}>Locate property on map</button></div>
             <JobChanged.Provider value={record=>jobSaved(record,false)}><OpenCommercial.Provider value={screen.commercial??false}><RoofMeasurement key={screen.record.job.id} jobId={screen.record.job.id} onDirty={setMeasurementDirty} runRoofAi={connected?.runRoofAi} /></OpenCommercial.Provider></JobChanged.Provider>
             <JobEditor key={screen.record.job.id + ':' + (screen.record.job.revision ?? 0)} record={screen.record} rows={rows} onSaved={record => jobSaved(record, false)} />
             <JobActivity key={'timeline:'+screen.record.job.id+":"+(screen.record.job.revision??0)} record={screen.record}/>

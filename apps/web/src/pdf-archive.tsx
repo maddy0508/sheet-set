@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react'
 import {PDFDocument} from 'pdf-lib'
+import {wrapPdfLine} from '../../../packages/jobs/pdf-wrap.ts'
 import type {CommercialState,QuoteSnapshot} from '../../../packages/jobs/commercial.ts'
 import {verifyInvoiceBackground,invoiceTemplateSha256} from '../../../packages/jobs/commercial-document.ts'
 import {archiveId,makeArchive,verifyArchive} from '../../../packages/jobs/document-archive.ts'
@@ -23,15 +24,7 @@ async function render(state:CommercialState,q:QuoteSnapshot,kind:ArchiveKind){
  // Rasterise the type with the page so archived copies never depend on a later font or template.
  await document.fonts.ready
  ctx.font='26px sans-serif'
- const wrapped:string[]=[]
- for(const line of lines.filter(Boolean).flatMap(v=>v.split('\n'))){
-  let part=''
-  for(const ch of line){
-   if(ctx.measureText(part+ch).width>1000){wrapped.push(part);part=''}
-   part+=ch
-  }
-  wrapped.push(part)
- }
+ const wrapped=lines.filter(Boolean).flatMap(v=>v.split('\n')).flatMap(line=>wrapPdfLine(line,1000,value=>ctx.measureText(value).width))
  const perPage=background?25:36
  try{
   for(let start=0;start<wrapped.length;start+=perPage){

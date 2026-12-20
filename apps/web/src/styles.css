@@ -251,6 +251,8 @@ h1,h2{color:#edf5f7;text-shadow:0 1px 1px #0004}
 .operator-state{margin:0;font-size:10px;color:#b4c7d2;line-height:1.2}
 .header-actions{display:flex;gap:5px;justify-content:flex-end}
 .header-actions button{min-height:36px;min-width:0;padding:5px 10px;font-size:10px;letter-spacing:.035em;white-space:nowrap}
+.app-update p{margin:0;font-size:11px;line-height:1.35;text-align:right;overflow-wrap:anywhere}
+.app-update button{min-height:40px;max-width:100%;white-space:normal;font-size:11px;padding:5px 10px}
 .header-sync-message{margin:0;color:#cfdae0;font-size:10px;line-height:1.2;max-width:270px;max-height:25px;overflow:auto;text-align:right;overscroll-behavior:contain}
 h1,h2,h3,h4,legend,.roof-measurement summary,.panel-title,.wordmark{color:#e0e8ee}
 @supports ((background-clip:text) or (-webkit-background-clip:text)){

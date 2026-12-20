@@ -1,7 +1,8 @@
 import {test,expect} from '@playwright/test'
 import type {Page} from '@playwright/test'
-import {readFile} from 'node:fs/promises'
+import {readFile,writeFile} from 'node:fs/promises'
 import {createHash} from 'node:crypto'
+import {PDFDocument} from 'pdf-lib'
 test('quote acceptance, invoice tracking and partial payments survive offline reload',async({page,context,browser},testInfo)=>{
  test.setTimeout(90000)
  await page.route('https://tiles.openfreemap.org/**',route=>route.fulfill({json:{version:8,sources:{},layers:[{id:'background',type:'background',paint:{'background-color':'#102028'}}]}}))
@@ -61,7 +62,8 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
  await page.getByRole('button',{name:'Save estimate draft',exact:true}).click()
  await expect(page.getByText('Estimate revision 1 saved',{exact:true})).toBeVisible()
  await page.getByText('Quotes, invoices & payments',{exact:true}).click()
- await page.getByLabel('Reviewed quote scope',{exact:true}).fill('Roof sheet supply, reviewed estimate only')
+ const longScope='Roof sheet supply, reviewed estimate only. '+('Maintain safe working clearance and verify site measurements before installation. ').repeat(35)+'\n'+('X'.repeat(160))
+ await page.getByLabel('Reviewed quote scope',{exact:true}).fill(longScope)
  await page.getByLabel('I have reviewed the geometry, rates, exclusions and scope for this draft.',{exact:true}).check()
  await page.getByRole('button',{name:'Save quote draft',exact:true}).click()
  await expect(page.getByText('Quote draft saved',{exact:true})).toBeVisible()
@@ -85,6 +87,18 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
  await expect(plain.getByText('$1,246.35',{exact:true}).first()).toBeVisible()
  await page.getByRole('button',{name:'Close document preview',exact:true}).click()
  await expect(page.getByRole('button',{name:'Record payment',exact:true})).toHaveCount(0)
+ if(process.env.SHEET_SET_VERIFIED_ARTWORK){
+  await page.getByRole('button',{name:'← Jobs'}).click()
+  await page.getByRole('button',{name:'Settings',exact:true}).click()
+  await page.getByLabel('Original invoice background file',{exact:true}).setInputFiles(process.env.SHEET_SET_VERIFIED_ARTWORK)
+  await page.getByRole('button',{name:'Save original invoice template',exact:true}).click()
+  await expect(page.getByText('Original invoice template saved',{exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'Dashboard',exact:true}).click()
+  await page.getByRole('button',{name:/5 Estimate Road/}).click()
+  await page.getByText('Automatic roof takeoff',{exact:true}).click()
+  await page.getByText('Draft estimate',{exact:true}).click()
+  await page.getByText('Quotes, invoices & payments',{exact:true}).click()
+ }
  await page.getByLabel('External invoice number',{exact:true}).fill('FIXTURE-001')
  page.once('dialog',d=>d.accept())
  await page.getByRole('button',{name:'Record external invoice',exact:true}).click()
@@ -99,6 +113,57 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
  await page.getByRole('button',{name:'Record payment',exact:true}).click()
  await expect(page.getByText('Payment recorded',{exact:true})).toBeVisible()
  await expect(page.getByText('$1,046.35',{exact:true})).toBeVisible()
+ await page.getByText('Job costing and closeout',{exact:true}).click()
+ const description=page.getByLabel('Cost description and source'),cost=page.getByLabel('Cost excluding GST ($)')
+ await description.fill('Invalid cost');await cost.fill('-1')
+ await page.getByRole('button',{name:'Add cost',exact:true}).click()
+ await expect(page.getByRole('alert').filter({hasText:/cost|amount|rate/i}).first()).toBeVisible()
+ await expect(description).toHaveValue('Invalid cost');await expect(cost).toHaveValue('-1')
+ for(const [label,amount] of [['Sheets','700'],['Labour','200']]){
+  await description.fill(label);await cost.fill(amount)
+  await page.getByRole('button',{name:'Add cost',exact:true}).click()
+  await expect(description).toHaveValue('');await expect(cost).toHaveValue('')
+ }
+ await page.getByRole('button',{name:'Revise cost Sheets'}).click()
+ await cost.fill('725')
+ await page.getByRole('button',{name:'Save revised cost'}).click()
+ await expect(description).toHaveValue('')
+ await description.fill('Delivery');await cost.fill('45')
+ await page.getByRole('button',{name:'Add cost',exact:true}).click()
+ await expect(description).toHaveValue('')
+ for(const value of ['$970.00','$276.35','22.17%'])await expect(page.getByText(value,{exact:true})).toBeVisible()
+ await expect(page.getByText(/Added Sheets · \$700.00/)).toBeVisible()
+ await expect(page.getByText('$1,046.35',{exact:true})).toBeVisible()
+ // Observe actual canvas line placement and width in the archived A4 invoice.
+ await page.evaluate(()=>{
+  const original=CanvasRenderingContext2D.prototype.fillText
+  const lines:{text:string;x:number;y:number;width:number}[]=[]
+  Object.assign(window,{pdfFixtureLines:lines})
+  CanvasRenderingContext2D.prototype.fillText=function(text,x,y,maxWidth){
+   if(this.canvas.width===1240&&this.canvas.height===1754)lines.push({text,x,y,width:Math.min(this.measureText(text).width,maxWidth??Infinity)})
+   if(maxWidth===undefined)original.call(this,text,x,y)
+   else original.call(this,text,x,y,maxWidth)
+  }
+ })
+ await page.getByRole('button',{name:'Archive invoice PDF',exact:true}).click()
+ const retrieve=async(p:Page)=>{
+  const download=p.waitForEvent('download')
+  await p.getByRole('button',{name:'Retrieve archived invoice PDF',exact:true}).click()
+  return readFile(await (await download).path())
+ }
+ const archived=await retrieve(page)
+ await writeFile(testInfo.outputPath('synthetic-archived-invoice.pdf'),archived)
+ const pdf=await PDFDocument.load(archived)
+ expect(pdf.getPageCount()).toBeGreaterThan(1)
+ for(const sheet of pdf.getPages())expect(sheet.getSize()).toEqual({width:595,height:842})
+ const drawn=await page.evaluate(()=> (window as unknown as {pdfFixtureLines:{text:string;x:number;y:number;width:number}[]}).pdfFixtureLines)
+ expect(drawn.every(line=>line.x>=110&&line.x+line.width<=1110.01&&line.y<=1510)).toBe(true)
+ const scopeWords=drawn.filter(line=>/Roof sheet supply|Maintain safe|clearance|measurements|installation/.test(line.text))
+ expect(scopeWords.length).toBeGreaterThan(4)
+ const normalizedScope=longScope.split('\n')[0]!.trim()
+ const body=drawn.filter(line=>line.y>=215&&line.text!==''&&!line.text.startsWith('Not a tax invoice')&&!line.text.startsWith('EXTERNAL INVOICE RECORD')).map(line=>line.text).join(' ')
+ expect(body).toContain(normalizedScope)
+ expect(drawn.filter(line=>/^X+$/.test(line.text)).map(line=>line.text).join('')).toBe('X'.repeat(160))
  await context.setOffline(true);await page.reload()
  const followUp=page.getByRole('button',{name:'Invoice FIXTURE-001 · $1,046.35 outstanding'})
  await expect(followUp).toHaveAccessibleDescription(/5 Estimate Road/)
@@ -117,6 +182,7 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
  await expect(page.getByText('Recorded invoice FIXTURE-001',{exact:true})).toBeVisible()
  await expect(page.getByText('$1,046.35',{exact:true})).toBeVisible()
  await expect(page.getByText('part-paid',{exact:true})).toBeVisible()
+ expect(await retrieve(page)).toEqual(archived)
 
  // Export the exact saved state offline; compare decoded original bytes and integer totals in an isolated target.
  const snapshot=async(p:Page)=>p.evaluate(async()=>{
@@ -184,15 +250,17 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
   await p.getByText('Draft estimate',{exact:true}).click()
   await p.getByText('Quotes, invoices & payments',{exact:true}).click({timeout:10000})
   await expect(p.getByText('$1,046.35',{exact:true})).toBeVisible()
-  console.log('Restored invoice balance verified')
+  expect(await retrieve(p)).toEqual(archived)
+  console.log('Restored invoice balance verified; PDF bytes unchanged')
   await p.getByText('Full job timeline',{exact:true}).click()
   const timeline=p.locator('details').filter({has:p.getByText('Full job timeline',{exact:true})})
   const entries=timeline.locator('li summary')
-  await expect(entries.first()).toContainText('Payment recorded · $200.00')
+  const receipt=entries.filter({hasText:'Payment recorded · $200.00'})
+  await expect(receipt).toHaveCount(1)
   await expect(entries.filter({hasText:'Roof measured'})).toHaveCount(1)
   await expect(entries.filter({hasText:'Image saved'})).toHaveCount(1)
   await expect(entries.last()).toContainText('Job created')
-  await entries.first().click()
+  await receipt.click()
   await expect(timeline.locator('pre:visible')).toContainText('Fixture bank transfer')
   await expect(timeline.locator('pre:visible')).toContainText('20000')
   await p.getByText('Quotes, invoices & payments',{exact:true}).click()
@@ -201,5 +269,13 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
   await entries.filter({hasText:'Acceptance recorded'}).click()
   await timeline.getByRole('button',{name:'Open quote revision'}).click()
   await expect(p.locator('summary[id^="saved-quote-"]')).toBeFocused()
+  await p.getByRole('button',{name:'← Jobs'}).click()
+  await p.getByRole('button',{name:'Settings',exact:true}).click()
+  await p.getByLabel('Business name',{exact:true}).fill('Changed after archive')
+  await p.getByRole('button',{name:'Save settings',exact:true}).click()
+  await expect(p.getByText('Settings saved on this device',{exact:true})).toBeVisible()
+  await p.getByRole('button',{name:'Dashboard',exact:true}).click()
+  await p.getByRole('button',{name:'Invoice FIXTURE-001 · $1,046.35 outstanding'}).click()
+  expect(await retrieve(p)).toEqual(archived)
  }finally{await target.close()}
 })

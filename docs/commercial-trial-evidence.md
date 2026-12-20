@@ -24,3 +24,9 @@ Baseline fd7632b · [PR checks](https://github.com/maddy0508/sheet-set/pull/1/ch
 | MMM-267 | f6d514b · Seven synthetic sites give 2/3 correct selections, 4/4 required abstentions and two intentional per-case regressions. These test the evaluator, not a trained model. No provider call, upload, pitch inference or training. |
 
 **Next ticket MMM-294.** Verify staging management access for the existing project, disable public signup only there, run preflight and verify schema and tested SHA before hosted replay. MMM-286 needs the original artwork in parallel. Manufacturing remains gated.
+
+## Field follow-up · MMM-287 / MMM-290
+
+- Cost panel keyed to job identity, not ledger revision; clears a cost/revision form only once the write reports success. Browser and isolated trial regressions add $700 sheets, $200 labour, revise sheets to $725 and add $45 delivery. Expected $970 costs, $276.35 gross profit, 22.17% margin on $1,246.35 revenue. The original $700 remains in history; invoice and receipt amounts are unchanged.
+- New archived PDF generation wraps words before splitting an overlong token. Archived bytes are never regenerated. The browser regression instruments A4 canvas placement, checks all pages are 595 × 842 pt, verifies full scope content and an overlong token, retrieves the exact bytes after offline reload, encrypted restore and changed business settings. The optional local `SHEET_SET_VERIFIED_ARTWORK` path runs the same regression with the original artwork; the exact 31,174-byte/hash gate remains unchanged, and the file is not committed. CI uses the intentionally plain synthetic record.
+- These are internal copies; no issuance, external sending, staging or physical-device claim.

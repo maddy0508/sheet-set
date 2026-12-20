@@ -39,9 +39,9 @@ export function CommercialWorkspace({jobId,estimate,blocked}:{jobId:string;estim
  const latest=state?.quotes.at(-1)
  const balance=state?invoiceBalance(state):null
  async function run(command:CommercialCommand,success:string){
-  if(!state||running.current)return
+  if(!state||running.current)return false
   running.current=true;setBusy(true);setError('');setMessage('')
-  try{const next=await updateCommercial(jobId,state.revision,command,onJob);setState(next);setReason('');setMessage(success);if(command.type==='quote'){setReviewed(false);setQuoteNumber('');setIssuedDate('')};if(command.type==='payment'){setAmount('');setReference('');setReceived('')}}catch(e){setError(e instanceof Error?e.message:'Could not save commercial record.')}finally{running.current=false;setBusy(false)}
+  try{const next=await updateCommercial(jobId,state.revision,command,onJob);setState(next);setReason('');setMessage(success);if(command.type==='quote'){setReviewed(false);setQuoteNumber('');setIssuedDate('')};if(command.type==='payment'){setAmount('');setReference('');setReceived('')}return true}catch(e){setError(e instanceof Error?e.message:'Could not save commercial record.');return false}finally{running.current=false;setBusy(false)}
  }
  function pay(){
   try{const cents=parseRate(amount);if(cents===null)throw Error('Enter payment amount.');void run({type:'payment',amountCents:cents,reference,receivedDate:received},'Payment recorded')}catch(e){setError(e instanceof Error?e.message:'Invalid payment.')}
@@ -61,6 +61,6 @@ export function CommercialWorkspace({jobId,estimate,blocked}:{jobId:string;estim
  {p.reversalOf?<p>Reverses {state.payments.find(v=>v.id===p.reversalOf)?.reference} · {p.reason} · {p.recordedAt}</p>:
  state.payments.some(v=>v.reversalOf===p.id)?' · Reversed':
  <button type="button" disabled={!reason.trim()} onClick={()=>{if(window.confirm('Reverse '+money(p.amountCents)+' on '+state.issued!.number+' for '+p.reference+'?'))void run({type:'reverse',paymentId:p.id,reason},'Receipt reversed')}}>Reverse receipt {p.reference}</button>}</li>)}</ul></>}</>}</>}
- <ProfitReview key={state.revision} state={state} run={run}/>
+ <ProfitReview key={state.id} state={state} run={run}/>
  </fieldset>}{message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}</details>
 }

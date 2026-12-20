@@ -6,7 +6,7 @@ import {archiveId,verifyArchive} from '../../../packages/jobs/document-archive.t
 import {listRoofMeasurements,listTakeoffs,readPdf,takeoffRelease} from './job-store'
 
 const money=(n:number|null)=>n==null?'Incomplete':new Intl.NumberFormat('en-AU',{style:'currency',currency:'AUD'}).format(n/100)
-export function ProfitReview({state,run}:{state:CommercialState;run:(command:CommercialCommand,message:string)=>Promise<void>}){
+export function ProfitReview({state,run}:{state:CommercialState;run:(command:CommercialCommand,message:string)=>Promise<boolean>}){
  const summary=profitReview(state)
  const [description,describe]=useState(''),[cost,setCost]=useState(''),[replaces,replace]=useState<string>()
  const [check,setCheck]=useState(''),[reason,setReason]=useState(''),[error,setError]=useState('')
@@ -16,7 +16,7 @@ export function ProfitReview({state,run}:{state:CommercialState;run:(command:Com
    const n=parseRate(cost)
    if(n===null)throw Error('Enter an amount before saving a cost.')
    setError('')
-   await run({type:'cost',description,amountCents:n,replaces},'Cost saved')
+   if(await run({type:'cost',description,amountCents:n,replaces},'Cost saved')){describe('');setCost('');replace(undefined)}
   }catch(e){setError(e instanceof Error?e.message:'Invalid cost.')}
  }
  async function close(){
