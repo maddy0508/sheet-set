@@ -23,3 +23,7 @@ Use Job costing and closeout. Check the paid balance, current signed measurement
 ## Recovery and evidence
 
 See [per-issue test evidence](commercial-trial-evidence.md) and [Android staging steps](android-staging-check.md).
+
+### Optional manual estimate lines
+
+Labour (whole hours with an hourly rate), overhead, surcharge and discount can be entered on a draft estimate. None is assumed or copied from a real job; missing optional lines stay unset, and an added line needs an explicit price. Surcharges and discounts are fixed amounts; discounts reduce the subtotal before tax and cannot make it negative. This affects new estimate revisions only. Existing quote, invoice and PDF snapshots are preserved.

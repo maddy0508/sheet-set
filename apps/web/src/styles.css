@@ -298,3 +298,7 @@ label{color:#c6d0d7}
 .takeoff-plane-summary li div{display:grid;gap:3px}
 .takeoff-plane-summary button{min-height:44px}
 .takeoff-plane-summary button[aria-pressed=true]{border-color:var(--focus);background:var(--primary)}
+
+.job-stages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-block:12px}
+.job-stages button{padding-inline:8px;min-height:44px}
+@media(min-width:700px){.job-stages{grid-template-columns:repeat(4,minmax(0,1fr))}}

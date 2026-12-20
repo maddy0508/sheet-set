@@ -107,7 +107,7 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty,releaseId}:{re
   catch(cause){setError(cause instanceof Error?cause.message:'Could not save takeoff.');if(profileId)setProfileRefresh(n=>n+1)}
   finally{running.current=false;setBusy(false)}
  }
- return <details className="draft-takeoff"><summary>Automatic roof takeoff</summary>
+ return <details id="job-stage-materials" className="draft-takeoff"><summary>Automatic roof takeoff</summary>
  <p>convex-strip-v1 · Unverified profile, overhang and capping rules. Allowances are draft inputs only. Final cuts unavailable.</p>
  <p>Derived from the latest saved roof geometry. Convex pitched planes only. Sheet lengths are conservative stock blanks covering each strip's full slope extent, rounded up to a whole mm, plus the explicit blank allowance. Not final cut dimensions or manufacturer-approved quantities.</p>
  {!measurement?<p>Save a roof measurement first.</p>:<>

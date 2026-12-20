@@ -34,6 +34,14 @@ type Draft={inputs:Input[];selected:number;baseRevision?:SourceRevision;operatio
 const verticesText=(points:PointMm[])=>points.map(p=>p.x+','+p.y).join('\n')
 const fromPlane=(p:RoofPlane):Input=>({vertices:verticesText(p.vertices),pitch:p.pitchCentidegrees===null?'':String(p.pitchCentidegrees/100),fall:p.fallAzimuthCentidegrees===undefined?'':String(p.fallAzimuthCentidegrees/100),anchor:p.anchorHeightMm===undefined?'':String(p.anchorHeightMm)})
 import type {Release} from '../../../packages/jobs/measurement-release.ts'
+function jumpToJobStage(id:string){
+ const target=document.getElementById(id)
+ if(!target)return
+ for(let el:HTMLElement|null=target;el;el=el.parentElement)if(el instanceof HTMLDetailsElement)el.open=true
+ const focus=target instanceof HTMLDetailsElement?target.querySelector('summary'):target
+ focus?.focus({preventScroll:true})
+ focus?.scrollIntoView({block:'start'})
+}
 export function RoofMeasurement({jobId,onDirty,runRoofAi,capture,online=true}:{capture?:'image'|'manual';online?:boolean;jobId:string;onDirty:(dirty:boolean)=>void;runRoofAi?:HostedOutline}){
  const [traceDirty,setTraceDirty]=useState(false)
  const [rectangle,setRectangle]=useState({width:'',run:'',pitch:''})
@@ -166,6 +174,13 @@ export function RoofMeasurement({jobId,onDirty,runRoofAi,capture,online=true}:{c
  }
  return <section className="panel detail roof-measurement">
   <h2>Roof measurement</h2>
+  <nav aria-label="Job workflow" className="job-stages">
+   <button type="button" onClick={()=>jumpToJobStage('plane-vertices')}>Go to measurement</button>
+   <button type="button" disabled={!latest} onClick={()=>jumpToJobStage('job-stage-materials')}>Go to materials</button>
+   <button type="button" disabled={!latest} onClick={()=>jumpToJobStage('job-stage-estimate')}>Go to estimate</button>
+   <button type="button" disabled={!latest} onClick={()=>jumpToJobStage('job-stage-commercial')}>Go to quote &amp; invoice</button>
+  </nav>
+  {!latest&&<p className="muted">Save a roof measurement draft to open materials, estimates and commercial records.</p>}
   {freshness!=='current'&&<p role="alert">{freshness==='stale'?'A newer roof revision is saved.':'Could not verify the latest roof revision.'} This view retains your edits. Reopen the job before using the takeoff, estimate or quote.</p>}
   <p className="storage-status">{proposalJson?'Imported 3D geometry · '+proposal!.evidence.sourceName+' · Editable proposal':imageEvidenceId?(aiOutline?'Calibrated image geometry · AI-assisted draft':'Calibrated image geometry · Local image frame'):'Manual field input · Local millimetres'} · {validated?'Local review recorded':'Draft only'}</p>
   <p>Enter each plane's horizontal plan vertices in boundary order, using one common local X, Y reference for the entire roof. Split shared edges at matching vertices. Do not repeat the closing vertex. Enter known pitch separately for each plane.</p>

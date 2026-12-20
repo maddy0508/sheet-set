@@ -4,6 +4,8 @@ import {readFile,writeFile} from 'node:fs/promises'
 import {createHash} from 'node:crypto'
 import {gzipSync} from 'node:zlib'
 import {PDFDocument} from 'pdf-lib'
+test.use({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1})
+
 test('initial HTML JavaScript stays within the startup download budget',async({page})=>{
  await page.goto('/')
  const startupPaths=await page.locator('script[type="module"][src], link[rel="modulepreload"][href]').evaluateAll(
@@ -20,6 +22,7 @@ test('initial HTML JavaScript stays within the startup download budget',async({p
 
 test('quote acceptance, invoice tracking and partial payments survive offline reload',async({page,context,browser},testInfo)=>{
  test.setTimeout(90000)
+ page.setDefaultTimeout(15000)
  await page.route('https://tiles.openfreemap.org/**',route=>route.fulfill({json:{version:8,sources:{},layers:[{id:'background',type:'background',paint:{'background-color':'#102028'}}]}}))
  await page.route('https://openlandfabric.org/**',route=>route.fulfill({json:{spatialReference:{wkid:4326},candidates:[{address:'5 ESTIMATE ROAD',attributes:{ParcelID:'fixture',Country:'AUS',NumberMatch:'exact',Addr_type:'PointAddress',Status:'M'},location:{x:144.28,y:-36.76},score:100}]}}))
  await page.goto('/')
@@ -48,6 +51,14 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
  await page.getByRole('button',{name:'Confirm property location'}).click()
  await expect(page.getByText('Location revision 1 saved on this device',{exact:true})).toBeVisible()
  await page.getByRole('button',{name:'Open job measurements'}).click()
+ const steps=page.getByRole('navigation',{name:'Job workflow'})
+ const jump=async(name:string,target:string)=>{
+  await steps.getByRole('button',{name,exact:true}).tap()
+  await expect(page.locator(target)).toBeFocused()
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+ }
+ await expect(steps.getByRole('button',{name:'Go to materials'})).toBeDisabled()
+ await jump('Go to measurement','#plane-vertices')
  const encoded=await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=100;canvas.height=100;canvas.getContext('2d')!.fillRect(0,0,100,100);return canvas.toDataURL('image/png').split(',')[1]!})
  const original=Buffer.from(encoded,'base64')
  await page.getByText('Calibrated image tracing',{exact:true}).click()
@@ -65,23 +76,24 @@ test('quote acceptance, invoice tracking and partial payments survive offline re
  await page.getByLabel('First vertex elevation (mm)',{exact:true}).fill('0')
  await page.getByRole('button',{name:'Save measurement draft'}).click()
  await expect(page.getByText('Measurement revision 1 saved on this device',{exact:true})).toBeVisible()
- await page.getByText('Automatic roof takeoff',{exact:true}).click()
+ await jump('Go to materials','#job-stage-materials > summary')
  await page.getByLabel('Use material profile',{exact:true}).selectOption({label:'Fixture profile'})
  await expect(page.getByLabel('Profile cover width (mm)',{exact:true})).toHaveValue('762')
  await page.getByRole('button',{name:'Save takeoff draft',exact:true}).click()
  await expect(page.getByText('Takeoff saved for measurement revision 1',{exact:true})).toBeVisible()
- await page.getByText('Draft estimate',{exact:true}).click()
+ await jump('Go to estimate','#job-stage-estimate > summary')
  await page.getByLabel('Estimate material profile',{exact:true}).selectOption({label:'Fixture profile'})
  await page.getByLabel('Tax treatment',{exact:true}).selectOption('none')
  await expect(page.getByText('$1,246.35',{exact:true}).first()).toBeVisible()
  await page.getByRole('button',{name:'Save estimate draft',exact:true}).click()
  await expect(page.getByText('Estimate revision 1 saved',{exact:true})).toBeVisible()
- await page.getByText('Quotes, invoices & payments',{exact:true}).click()
+ await jump('Go to quote & invoice','#job-stage-commercial > summary')
  const longScope='Roof sheet supply, reviewed estimate only. '+('Maintain safe working clearance and verify site measurements before installation. ').repeat(35)+'\n'+('X'.repeat(160))
  await page.getByLabel('Reviewed quote scope',{exact:true}).fill(longScope)
  await page.getByLabel('I have reviewed the geometry, rates, exclusions and scope for this draft.',{exact:true}).check()
  await page.getByRole('button',{name:'Save quote draft',exact:true}).click()
  await expect(page.getByText('Quote draft saved',{exact:true})).toBeVisible()
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
  await page.getByRole('button',{name:'Preview quote document',exact:true}).click()
  const doc=page.frameLocator('iframe[title="Quote draft preview"]')
  await expect(doc.getByRole('heading',{name:'QUOTE DRAFT',exact:true}).first()).toBeVisible()

@@ -1,8 +1,10 @@
 import type {TakeoffRevision} from './roof-takeoff.ts'
 export type MaterialProfile={id:string;revision:number;name:string;coverWidthMm:number;sheetRateCents:number|null;cappingRateCents:number|null}
-export type ManualCharge={description:string;quantity:number;unitRateCents:number}
+export const chargeKinds={labour:'Labour',overhead:'Overhead',surcharge:'Surcharge',discount:'Discount'} as const
+export type ChargeKind=keyof typeof chargeKinds
+export type ManualCharge={description:string;quantity:number;unitRateCents:number;kind?:ChargeKind}
 export type TaxTreatment='none'|'gst-10'
-export type EstimateLine={description:string;unit:'m'|'each';quantityMm?:number;quantity?:number;unitRateCents:number;amountCents:number;source:'sheet-stock'|'ridge-hip-capping'|'manual'}
+export type EstimateLine={description:string;unit:'m'|'each'|'hour';chargeKind?:ChargeKind;quantityMm?:number;quantity?:number;unitRateCents:number;amountCents:number;source:'sheet-stock'|'ridge-hip-capping'|'manual'}
 export type Estimate={takeoffId:string;measurementId:string;profile:MaterialProfile;lines:EstimateLine[];subtotalCents:number;taxCents:number;totalCents:number;tax:TaxTreatment;warnings:string[]}
 export type EstimateRevision=Estimate&{id:string;jobId:string;revision:number;createdAt:string;status:'draft';manualCharges:ManualCharge[]}
 function integer(n:number,min:number,max:number,label:string){if(!Number.isSafeInteger(n)||n<min||n>max)throw Error(label+' is outside the supported range.');return n}
@@ -37,9 +39,15 @@ export function buildEstimate(takeoff:TakeoffRevision,input:MaterialProfile,manu
  for(const row of manual){
   if(!row.description.trim()||row.description.length>240)throw Error('Manual item description required.')
   integer(row.quantity,1,100000,'Quantity');integer(row.unitRateCents,0,999999999,'Manual rate')
-  lines.push({description:row.description.trim(),unit:'each',quantity:row.quantity,unitRateCents:row.unitRateCents,amountCents:roundRatio(BigInt(row.quantity)*BigInt(row.unitRateCents),1n),source:'manual'})
+  const kind=row.kind
+  if(kind!==undefined&&!Object.hasOwn(chargeKinds,kind))throw Error('Unknown manual charge category.')
+  if((kind==='discount'||kind==='surcharge')&&row.quantity!==1)throw Error('Surcharges and discounts must be a fixed amount.')
+  const rate=row.unitRateCents*(kind==='discount'?-1:1)
+  lines.push({description:row.description.trim(),unit:kind==='labour'?'hour':'each',quantity:row.quantity,unitRateCents:rate,
+   amountCents:row.quantity*rate,source:'manual',...(kind?{chargeKind:kind}:{})})
  }
- const subtotalCents=lines.reduce((s,l)=>s+l.amountCents,0)
+ const subtotalCents=Number(lines.reduce((sum,l)=>sum+BigInt(l.amountCents),0n))
+ if(subtotalCents<0)throw Error('Discounts exceed the estimate subtotal.')
  integer(subtotalCents,0,Number.MAX_SAFE_INTEGER,'Subtotal')
  const taxCents=tax==='gst-10'?roundRatio(BigInt(subtotalCents),10n):0
  const totalCents=integer(subtotalCents+taxCents,0,Number.MAX_SAFE_INTEGER,'Total')

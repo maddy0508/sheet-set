@@ -28,3 +28,35 @@ test('saved estimate snapshots do not change when catalogue inputs are edited',(
  const p={...profile};const e=buildEstimate(takeoff,p,[],'none');p.sheetRateCents=9999
  assert.equal(e.profile.sheetRateCents,1250);assert.equal(e.lines[0]!.amountCents,124635)
 })
+test('optional priced labour, overhead, surcharge and discount stay traceable before GST',()=>{
+ const manual=[
+  {kind:'labour' as const,description:'Install',quantity:2,unitRateCents:8000},
+  {kind:'overhead' as const,description:'Site overhead',quantity:1,unitRateCents:4500},
+  {kind:'surcharge' as const,description:'Delivery',quantity:1,unitRateCents:2500},
+  {kind:'discount' as const,description:'Quoted discount',quantity:1,unitRateCents:1250}
+ ]
+ const original=buildEstimate(takeoff,profile,[],'gst-10')
+ const repriced=buildEstimate(takeoff,profile,manual,'gst-10')
+ assert.equal(original.subtotalCents,134085)
+ assert.equal(original.totalCents,147494)
+ assert.deepEqual(repriced.lines.slice(0,2),original.lines)
+ assert.deepEqual(repriced.lines.slice(2).map(r=>[r.chargeKind,r.unit,r.amountCents]),[
+  ['labour','hour',16000],['overhead','each',4500],['surcharge','each',2500],['discount','each',-1250]
+ ])
+ assert.equal(repriced.subtotalCents,155835)
+ assert.equal(repriced.taxCents,15584)
+ assert.equal(repriced.totalCents,171419)
+ manual[0]!.unitRateCents=1
+ assert.equal(repriced.lines[2]!.unitRateCents,8000)
+})
+
+test('manual charges without a category retain the legacy line shape',()=>{
+ const e=buildEstimate(takeoff,profile,[{description:'Fasteners',quantity:2,unitRateCents:105}],'none')
+ assert.deepEqual(e.lines[2],{description:'Fasteners',unit:'each',quantity:2,unitRateCents:105,amountCents:210,source:'manual'})
+})
+
+test('invalid charge categories and discounts that exceed material and other charges are rejected',()=>{
+ assert.throws(()=>buildEstimate(takeoff,profile,[{kind:'unsupported' as never,description:'Adjustment',quantity:1,unitRateCents:500}],'none'),/Unknown manual charge category/)
+ assert.throws(()=>buildEstimate(takeoff,profile,[{kind:'surcharge',description:'Adjustment',quantity:2,unitRateCents:500}],'none'),/fixed amount/)
+ assert.throws(()=>buildEstimate(takeoff,profile,[{kind:'discount',description:'Adjustment',quantity:1,unitRateCents:134086}],'none'),/exceed/)
+})
