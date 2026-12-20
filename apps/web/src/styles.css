@@ -291,3 +291,10 @@ label{color:#c6d0d7}
 @media (prefers-reduced-motion: reduce) {
   .topbar nav button { transition: none; }
 }
+
+.roof-editor { margin-block: 12px; }
+.roof-editor-actions { flex-wrap: wrap; justify-content: flex-start; }
+.roof-editor-actions button, .plane-tabs button { min-height: 44px; }
+.roof-editor-canvas { touch-action: none; display: block; margin-top: 8px; max-height: 320px; }
+.roof-editor-canvas [data-vertex] { cursor: grab; }
+.roof-editor-canvas [data-vertex]:active { cursor: grabbing; }

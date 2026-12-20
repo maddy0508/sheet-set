@@ -94,7 +94,7 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty,releaseId}:{re
  {!measurement?<p>Save a roof measurement first.</p>:<>
  <p className="storage-status">Measurement revision {measurement.revision} · Draft only · Device storage</p>
  {geometryDirty&&<p role="alert">Save or discard the roof edits before saving a new takeoff. The displayed result uses the last saved geometry.</p>}
- {history?.length&&history[0]!.measurementId!==measurement.id?<p>Previous takeoff belongs to an older geometry revision. Recalculate before use.</p>:null}
+ {history?.length&&history[0]!.measurementId!==measurement.id?<p>Previous takeoff belongs to an older geometry revision. Recalculate before use: takeoff r{history[0]!.revision} uses measurement r{history[0]!.measurementRevision}, not r{measurement.revision}.</p>:null}
  <fieldset disabled={busy||history===null}>
  <label htmlFor="takeoff-profile">Use material profile</label><select id="takeoff-profile" value={profileId} onChange={e=>{setProfileId(e.target.value);const p=profiles.find(v=>v.id===e.target.value);if(p)setCover(String(p.coverWidthMm));setMessage('')}}><option value="">Manual cover width</option>{profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
  <div className="field"><label htmlFor="auto-cover">Profile cover width (mm)</label><input id="auto-cover" inputMode="numeric" value={cover} onChange={e=>{setCover(e.target.value);setProfileId('');setMessage('')}}/></div>
@@ -102,6 +102,7 @@ export function AutomaticTakeoff({jobId,measurement,geometryDirty,releaseId}:{re
  <div className="field"><label htmlFor="auto-lap">Ridge and hip capping allowance (%)</label><input id="auto-lap" inputMode="decimal" value={lap} onChange={e=>{setLap(e.target.value);setMessage('')}}/></div>
  {validation&&<p role="alert">{validation}</p>}
  {settings&&!validation&&!result&&<p>Complete pitch, fall direction and shared-datum elevations for every plane first.</p>}
+ {result&&history?.[0]&&history[0].measurementId!==measurement.id&&<p>Draft quantity change vs takeoff r{history[0].revision}: {result.sheetCount-history[0].result.sheetCount} sheets · {metres(result.totalSheetLengthMm-history[0].result.totalSheetLengthMm)} stock length. Uses current draft settings, not a replacement for the saved takeoff.</p>}
  {result&&<><Layout result={result}/><dl className="roof-results"><div><dt>Stock sheet count</dt><dd>{result.sheetCount} sheets</dd></div><div><dt>Total stock length</dt><dd>{metres(result.totalSheetLengthMm)}</dd></div><div><dt>Ridge/hip capping estimate</dt><dd>{metres(result.cappingEstimateMm)}</dd></div></dl>
  {(result.edgeTotalsMm.unknown>0||result.edgeTotalsMm.transition>0)&&<p role="alert">Incomplete edge classification. Capping includes only classified ridge and hip lengths. Unresolved edges are excluded.</p>}
  <h3>Derived edge lengths</h3><dl>{Object.entries(result.edgeTotalsMm).map(([kind,length])=><div key={kind}><dt>{kind}</dt><dd>{metres(length)}</dd></div>)}</dl>

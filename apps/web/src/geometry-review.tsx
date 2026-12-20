@@ -3,8 +3,8 @@ import {comparePlanLength} from '../../../packages/jobs/geometry-review.ts'
 import type {RoofPlane} from '../../../packages/jobs/roof-model.ts'
 import type {PlaneMeasurement} from '../../../packages/jobs/roof-geometry.ts'
 
-export function GeometryReview({index,plane,measurement,source}:{
- index:number;plane:RoofPlane;measurement:PlaneMeasurement;source:string
+export function GeometryReview({index,plane,measurement,source,previous,previousRevision,validated}:{
+ index:number;plane:RoofPlane;measurement:PlaneMeasurement;source:string;previous?:PlaneMeasurement;previousRevision?:number;validated?:boolean
 }){
  const [edge,setEdge]=useState(0)
  const [field,setField]=useState(''),[tolerance,setTolerance]=useState('')
@@ -20,8 +20,9 @@ export function GeometryReview({index,plane,measurement,source}:{
  }
  return <details>
   <summary>Check plane {index+1} against field measurements</summary>
-  <p>Draft · {source} · Local XY in mm. Source accuracy is unknown. This comparison is temporary and cannot release a measurement.</p>
+  <p>{validated?'Locally validated for estimating':'Draft'} · {source} · Local XY in mm. Source accuracy is unknown. This comparison is temporary and cannot release a measurement.</p>
   <p>Plan area uses the polygon vertices. Surface area divides unrounded plan area by the cosine of the pitch. Areas round to whole mm² per plane. Plan edges round individually to whole mm.</p>
+  <p>Plane {index+1} · {(measurement.planAreaMm2/1e6).toFixed(2)} m² plan · {pitch===null?'pitch unknown':pitch/100+'° pitch'}. {previous&&'Plan area change vs revision '+previousRevision+': '+((measurement.planAreaMm2-previous.planAreaMm2)/1e6).toFixed(2)+' m².'}</p>
   {pitch===null&&<p>Warning — missing pitch on plane {index+1}. Surface area is unavailable.</p>}
   <label htmlFor="check-edge">Horizontal plan edge</label>
   <select id="check-edge" value={edge} onChange={e=>{setEdge(Number(e.target.value));setField('')}}>
