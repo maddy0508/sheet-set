@@ -139,7 +139,7 @@ function App({connected}:{connected?:ConnectedControls}) {
     <>
       <header className={screen.name==='maps'?'topbar map-header':'topbar'}>
         <div className="topbar-inner">
-          <img className="brand-logo" src={`${import.meta.env.BASE_URL}assets/sheet-set-logo.webp`} alt="Sheet Set" width={210} height={102} />
+          <div className="header-brand"><img className="brand-logo" src={`${import.meta.env.BASE_URL}assets/sheet-set-logo.webp`} alt="Sheet Set" width={165} height={80} /></div>
           {(screen.name === 'dashboard' || screen.name === 'jobs' || screen.name === 'maps' || screen.name === 'settings') && <nav aria-label="Main navigation" inert={connection.restarting}>
             <button type="button" aria-current={screen.name === 'dashboard' ? 'page' : undefined} onClick={() => navigate('dashboard')}>Dashboard</button>
             <button type="button" aria-current={screen.name === 'jobs' ? 'page' : undefined} onClick={() => navigate('jobs')}>Jobs</button>

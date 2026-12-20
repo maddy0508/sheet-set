@@ -16,8 +16,6 @@
   --muted: #a0b8d0;
   --focus: #1fb6c9;
   --metal: #526f8d;
-  --header-height: 104px;
-  --sidebar-width: 220px;
   --radius: 6px;
   font-size: 14px;
   font-weight: 600;
@@ -36,15 +34,10 @@ button:disabled { opacity: .55; cursor: default; }
 .primary, .topbar nav button[aria-current="page"] { background: linear-gradient(180deg, #285f70, #16424c); border-color: #3c7989; color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / .18); }
 .primary:hover:not(:disabled), .topbar nav button[aria-current="page"]:hover { background: linear-gradient(180deg, #326f80, #20515c); border-color: var(--focus); }
 .topbar { position: relative; z-index: 2; background: rgb(7 19 26 / .96); border-bottom: 2px solid var(--focus); box-shadow: 0 2px 14px rgb(31 182 201 / .22); }
-.topbar-inner { min-height: var(--header-height); display: flex; align-items: center; padding: 12px 32px; gap: 24px; }
 .wordmark { display: inline-block; font-weight: 800; font-size: 25px; letter-spacing: .12em; text-transform: uppercase; color: #e6eef5; text-shadow: 0 1px 1px #000; }
 .topbar nav { display: flex; flex-wrap: wrap; gap: 8px; }
 .topbar nav button { background: transparent; border-color: transparent; text-align: left; }
 main { max-width: 1400px; margin-inline: auto; padding: 32px clamp(16px, 4vw, 40px) 48px; }
-@media (min-width: 820px) {
-  .topbar nav { position: absolute; top: 100%; left: 0; width: var(--sidebar-width); height: calc(100vh - var(--header-height)); padding: 24px 16px; flex-direction: column; flex-wrap: nowrap; background: rgb(8 24 32 / .68); border-right: 1px solid var(--border); }
-  #root:has(.topbar nav) main { margin-left: var(--sidebar-width); margin-right: 0; max-width: 1400px; }
-}
 .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
 h1 { margin: 0; font-size: clamp(26px, 4vw, 34px); font-weight: 800; line-height: 1.2; letter-spacing: .08em; text-transform: uppercase; overflow-wrap: anywhere; }
 h2 { font-size: 18px; line-height: 1.4; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
@@ -96,7 +89,6 @@ input[type="checkbox"] { width: 18px; min-height: 18px; margin-inline: 8px; vert
 .panel > label:has(input[type="checkbox"]) { padding-inline: 16px; margin-block: 8px 16px; }
 .detail + .detail { margin-top: 16px; }
 @media (max-width: 819px) {
-  .topbar-inner { flex-wrap: wrap; padding: 16px; gap: 12px; }
   .topbar nav { flex: 1 1 100%; }
   .topbar nav button { flex: 1; text-align: center; }
   main { padding: 20px 16px 32px; }
@@ -163,7 +155,6 @@ h1[tabindex="-1"]:focus { outline: none; }
 body{background:radial-gradient(ellipse at 72% 70%,rgba(14,92,105,.26),transparent 53%),linear-gradient(153deg,#071b24 0%,#06141e 43%,#092630 78%,#071921 100%);background-attachment:fixed}
 body::before{background:url('/assets/architectural-grid.svg') center bottom/auto max(100vh,720px) repeat-x;opacity:.47;mask-image:linear-gradient(to bottom,rgba(0,0,0,.4),#000 35%,#000);z-index:0}
 .topbar{background:repeating-linear-gradient(0deg,rgba(211,232,235,.025) 0px,rgba(211,232,235,.025) 1px,transparent 1px,transparent 3px),linear-gradient(115deg,#163641 0%,#0d2731 32%,#15323c 57%,#0b222d 100%);border-bottom:1px solid #42949e;box-shadow:inset 0 1px 0 #47636c,0 4px 18px #0005}
-.topbar-inner{min-height:92px}
 .topbar nav button{color:#cde0e6}
 .topbar nav button[aria-current="page"],.primary{background:repeating-linear-gradient(0deg,#ffffff05 0 1px,transparent 1px 3px),linear-gradient(165deg,#427d87 0%,#225663 38%,#16434f 74%,#245361 100%);border-color:#51828e;box-shadow:inset 0 1px 0 #98bec64d,inset 0 -1px 0 #061923,0 3px 8px #0003;color:#f1f9fa}
 button:not(.job-row):not(.metric):not(.primary){background-image:repeating-linear-gradient(0deg,#dbe7ec05 0 1px,transparent 1px 3px),linear-gradient(160deg,#294750,#142d38 48%,#102630);box-shadow:inset 0 1px 0 #b6ccd41f}
@@ -184,14 +175,13 @@ h1,h2{color:#edf5f7;text-shadow:0 1px 1px #0004}
 .auth-shell>.panel{width:min(100%,520px)}
 .auth-shell .brand-logo{margin-bottom:20px}
 @media(min-width:820px){.topbar nav{background:linear-gradient(145deg,#13313cdd,#09202be0 60%,#112c35cc);border-right:1px solid #385a65;height:calc(100vh - 92px)}}
-@media(max-width:819px){.topbar-inner{padding:10px 16px;gap:8px}.topbar .brand-logo{width:116px;height:56px}.topbar nav{gap:4px}.topbar nav button{letter-spacing:.035em}.connection{font-size:10px}.sync-panel{margin-bottom:16px}.sync-panel>p{flex-basis:100%}.sync-panel>.actions{width:100%;justify-content:flex-end}main{padding-top:16px}}
+@media(max-width:819px){.connection{font-size:10px}.sync-panel{margin-bottom:16px}.sync-panel>p{flex-basis:100%}.sync-panel>.actions{width:100%;justify-content:flex-end}main{padding-top:16px}}
 
 .topbar nav button:not([aria-current]){background:transparent!important;box-shadow:none!important}
 
 /* Maps is a viewport-sized workspace. The locator and search float over the map. */
 #root:has(.map-screen){height:100vh;height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .map-header{flex:none}
-#root:has(.map-screen) .map-header nav{position:static;width:auto;height:auto;padding:0;flex-direction:row;flex-wrap:wrap;background:none;border:0}
 #root:has(.map-screen) main.map-screen{position:relative;flex:1;min-height:0;width:100%;max-width:none;margin:0;padding:0;overflow:hidden}
 .map-heading{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .map-sync-bar{display:flex;align-items:center;gap:8px;padding:0 16px 6px;flex-wrap:wrap}
@@ -222,9 +212,6 @@ h1,h2{color:#edf5f7;text-shadow:0 1px 1px #0004}
 .map-pick-notice{position:absolute;top:145px;left:50%;transform:translateX(-50%);z-index:3;width:max-content;max-width:95%;padding:8px;font-size:12px}
 .map-pick-notice button{font-size:11px;min-height:32px}
 @media(max-width:819px){
- #root:has(.map-screen) .map-header .topbar-inner{gap:4px 8px;padding:5px 10px}
- #root:has(.map-screen) .map-header nav{flex:1 1 100%;justify-content:space-between}
- #root:has(.map-screen) .map-header .connection{flex:1 1 auto;justify-content:flex-end}
  .map-search-overlay{left:8px;top:8px;width:calc(100% - 62px);padding:8px}
  .map-address-search button{padding:6px;font-size:10px;letter-spacing:0}
  .map-address-search input{padding:8px;font-size:12px}
@@ -238,10 +225,12 @@ h1,h2{color:#edf5f7;text-shadow:0 1px 1px #0004}
 
 /* Chrome/silver display type and a compact, full-height brand header. */
 :root{--header-height:108px;--chrome:linear-gradient(180deg,#fff 2%,#f5f8fa 19%,#c7d1d8 43%,#8e9ba5 49%,#dce1e5 56%,#f4f8fb 74%,#aab8c3 100%)}
-.topbar-inner{min-height:var(--header-height);padding:3px 22px;gap:14px;align-items:center}
-.topbar .brand-logo{width:210px;height:102px;max-width:42vw;object-fit:contain;filter:contrast(1.24) brightness(1.13) drop-shadow(0 2px 2px #000b) drop-shadow(0 0 1px #c5d9e4a0)}
+.topbar-inner{display:grid;grid-template-columns:216px minmax(0,1fr) auto;align-items:center;column-gap:14px;min-height:var(--header-height);padding-inline:clamp(8px,2vw,24px)}
+.header-brand{grid-column:1;position:relative;align-self:stretch}
+.topbar .brand-logo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:left center;filter:contrast(1.24) brightness(1.13) drop-shadow(0 2px 2px #000b) drop-shadow(0 0 1px #c5d9e4a0)}
+.topbar nav{grid-column:2;justify-content:flex-end;align-content:center}
 .auth-shell .brand-logo{width:210px;height:102px;filter:contrast(1.24) brightness(1.13) drop-shadow(0 2px 2px #000b)}
-.header-status{margin-left:auto;min-width:0;display:flex;flex-direction:column;align-items:flex-end;gap:3px;max-width:min(420px,48vw)}
+.header-status{grid-column:3;justify-self:end;min-width:0;display:flex;flex-direction:column;align-items:flex-end;gap:3px;max-width:min(420px,48vw)}
 .header-status .connection{margin:0;display:flex;align-items:center;justify-content:flex-end;gap:4px 8px;font-size:10px;text-align:right;letter-spacing:.055em}
 .connection-indicator{display:inline-flex;align-items:center;gap:4px;font-weight:800;white-space:nowrap}
 .connection-indicator::before{content:"";width:6px;height:6px;border-radius:50%;background:#bcc9d2;box-shadow:0 0 5px #bfcfd970}
@@ -265,22 +254,21 @@ label{color:#c6d0d7}
 .provider-credit{font-size:10px;color:#b8cbd5;margin:5px 0 0}
 .provider-credit summary{cursor:pointer}
 .provider-credit p{margin:5px 0}
-@media(min-width:820px){
- .topbar nav{height:calc(100dvh - var(--header-height))}
- #root:has(.map-screen) .map-header nav{flex:1 1 auto;min-width:0;justify-content:center;flex-wrap:wrap}
-}
 @media(max-width:819px){
- .topbar-inner,#root:has(.map-screen) .map-header .topbar-inner{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 7px;padding:3px 10px 5px;min-height:0}
- .topbar .brand-logo{width:min(100%,192px);max-width:none;height:96px;grid-row:1;grid-column:1;object-fit:contain;object-position:left center}
- .header-status{grid-row:1;grid-column:2;width:100%;max-width:none;margin:0;gap:3px}
+ .topbar-inner{grid-template-columns:minmax(0,1fr) minmax(148px,1fr);column-gap:8px;align-content:center;grid-template-rows:1fr auto}
+ .header-brand{grid-row:1/-1}
+ .header-status{grid-row:2;grid-column:2;max-width:100%;padding-block:3px}
  .header-status .connection{gap:2px 6px;line-height:1.25;font-size:9px;flex-wrap:wrap}
  .header-sync-message{max-width:100%;max-height:24px}
  .header-actions{gap:4px}
  .header-actions button{min-height:36px;padding:4px 7px;font-size:10px}
- .topbar nav,#root:has(.map-screen) .map-header nav{grid-row:2;grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;width:100%;justify-content:stretch}
- .topbar nav button{font-size:11px;min-height:40px;padding:5px 2px;text-align:center}
+ .topbar nav{grid-row:1;grid-column:2;justify-self:end;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;width:max-content;max-width:100%}
+ .topbar nav button{font-size:11px;line-height:1.1;letter-spacing:0;padding:5px 5px;text-align:center}
 }
-@media(max-width:340px){.header-actions button{padding:4px 5px;font-size:9px}.topbar .brand-logo{height:86px}.topbar nav button{font-size:10px}}
+@media(max-width:540px){
+ .topbar nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:340px){.header-actions button{padding:4px 5px;font-size:9px}.topbar nav button{font-size:10px}}
 @media(forced-colors:active){h1,h2,h3,h4,legend,.panel-title,.wordmark,.roof-measurement summary{background:none;color:CanvasText;-webkit-text-fill-color:CanvasText;filter:none}.topbar .brand-logo{filter:none}}
 .date-filter { padding: 8px 16px; }
 .date-filter summary { padding-block: 12px; cursor: pointer; }

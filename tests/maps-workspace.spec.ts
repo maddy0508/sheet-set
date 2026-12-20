@@ -30,9 +30,11 @@ test('map property candidates require confirmation and persist with job offline'
  await expect(page.getByText('Location revision 2 saved on this device',{exact:true})).toBeVisible()
 })
 
-for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
+for(const viewport of [{width:1440,height:900},{width:390,height:844},{width:320,height:640}]){
  test('Maps fills remaining viewport and searches without a job at '+viewport.width,async({page})=>{
   await page.setViewportSize(viewport)
+  const requests:string[]=[]
+  page.on('request',r=>requests.push(r.url()))
   await page.route('https://tiles.openfreemap.org/**',route=>route.fulfill({json:{version:8,sources:{},layers:[{id:'background',type:'background',paint:{'background-color':'#102028'}}]}}))
   await page.route('https://openlandfabric.org/**',route=>route.fulfill({json:{spatialReference:{wkid:4326},candidates:[{address:'12 EXAMPLE ROAD BENDIGO',attributes:{ParcelID:'p1',Country:'AUS',NumberMatch:'exact',Addr_type:'PointAddress',Status:'M'},location:{x:144.28,y:-36.76},score:100}]}}))
   await page.goto('/')
@@ -45,6 +47,8 @@ for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
   await page.getByRole('button',{name:'Search'}).click()
   await page.getByRole('button',{name:/12 EXAMPLE ROAD BENDIGO/}).click()
   await expect(page.getByText('Address candidates',{exact:true})).not.toBeVisible()
+  expect(requests.some(url=>new URL(url).hostname==='openlandfabric.org')).toBe(true)
+  expect(requests.some(url=>/vicmap|services\.land\.vic\.gov\.au/i.test(url))).toBe(false)
   await expect(page.getByRole('button',{name:'Confirm property location'})).toHaveCount(0)
   await page.getByRole('button',{name:'Property tools',exact:true}).click()
   await expect(page.getByRole('button',{name:'Create job',exact:true})).toBeVisible()

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-for (const viewport of [{ width: 1440, height: 900 }, { width: 768, height: 1024 }, { width: 390, height: 844 }]) {
+for (const viewport of [{ width: 1440, height: 900 }, { width: 768, height: 1024 }, { width: 390, height: 844 }, { width: 320, height: 640 }]) {
   test('branded Dashboard and Jobs fit ' + viewport.width + 'px', async ({ page }, testInfo) => {
     await page.setViewportSize(viewport)
     await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -21,7 +21,13 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 768, height: 1024
     await expect.poll(() => logo.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth > 0)).toBe(true)
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     const logoBounds=await logo.boundingBox(),headerBounds=await page.locator('.topbar-inner').boundingBox(),statusBounds=await page.locator('.header-status').boundingBox()
-    expect(logoBounds!.height).toBeGreaterThanOrEqual(viewport.width<820?90:100)
+    expect(Math.abs(logoBounds!.y-headerBounds!.y)).toBeLessThan(2)
+    expect(Math.abs(logoBounds!.height-headerBounds!.height)).toBeLessThan(2)
+    for(const button of await nav.all()){
+      const bounds=await button.boundingBox()
+      expect(bounds!.x).toBeGreaterThanOrEqual(logoBounds!.x+logoBounds!.width)
+      expect(bounds!.y+bounds!.height).toBeLessThanOrEqual(headerBounds!.y+headerBounds!.height)
+    }
     expect(statusBounds!.x).toBeGreaterThan(logoBounds!.x+logoBounds!.width-2)
     expect(statusBounds!.y+statusBounds!.height).toBeLessThanOrEqual(headerBounds!.y+headerBounds!.height)
     await expect(page.locator('h1')).toHaveCSS('background-clip','text')
